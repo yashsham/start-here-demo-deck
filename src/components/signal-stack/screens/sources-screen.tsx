@@ -15,14 +15,26 @@ import {
 import { FilterToolbar } from "../components/filter-toolbar";
 import { SourceHealthBadge } from "../components/source-health-badge";
 import { EvidencePanel } from "../components/evidence-panel";
-import { previewSources, categories, type PreviewSource, type Category } from "../data";
+import {
+  previewSources,
+  categories,
+  saveSourcesForCompany,
+  type PreviewSource,
+  type Category,
+  type CompanyName,
+  type CompanyInfo,
+} from "../data";
 
 export function SourcesScreen({
   sources,
   setSources,
+  company = "EDXSO",
+  companyInfo,
 }: {
   sources: PreviewSource[];
   setSources: React.Dispatch<React.SetStateAction<PreviewSource[]>>;
+  company?: CompanyName;
+  companyInfo?: CompanyInfo;
 }) {
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
@@ -71,7 +83,11 @@ export function SourcesScreen({
       coverageTopic: "General Sector Intelligence",
     };
 
-    setSources((prev) => [newSourceItem, ...prev]);
+    setSources((prev) => {
+      const updated = [newSourceItem, ...prev];
+      saveSourcesForCompany(company, updated);
+      return updated;
+    });
     setAddModalOpen(false);
     setNewName("");
     setNewUrl("");
@@ -89,9 +105,11 @@ export function SourcesScreen({
   };
 
   const handleToggleStatus = (id: string, newStatus: "Approved" | "Rejected") => {
-    setSources((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, status: newStatus } : s))
-    );
+    setSources((prev) => {
+      const updated = prev.map((s) => (s.id === id ? { ...s, status: newStatus } : s));
+      saveSourcesForCompany(company, updated);
+      return updated;
+    });
     toast.message(`Source marked as ${newStatus}`);
   };
 
@@ -101,10 +119,10 @@ export function SourcesScreen({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="signal-display text-lg font-bold text-foreground sm:text-xl">
-            Enterprise Source Manager
+            Enterprise Source Manager · {company}
           </h1>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Audit, register, and evaluate public domains, official gazettes, and community feeds.
+            Audit, register, and evaluate public domains, official gazettes, and community feeds for {company}.
           </p>
         </div>
 

@@ -15,11 +15,28 @@ export function OperationsScreen() {
   const fetchLiveTelemetry = useCallback(async () => {
     setIsRefreshing(true);
     try {
-      const response = await fetch("/operations/dashboard");
-      if (!response.ok) {
-        throw new Error(`HTTP error ${response.status}`);
+      const endpoints = [
+        "/operations/dashboard",
+        "https://signalstack-ai.aspect-ratio---video-resolution-calculator.workers.dev/operations/dashboard",
+        "https://signalstack.aspect-ratio---video-resolution-calculator.workers.dev/operations/dashboard",
+      ];
+      let json: any = null;
+      for (const ep of endpoints) {
+        try {
+          const res = await fetch(ep);
+          if (res.ok) {
+            const data = await res.json();
+            if (data && data.success && data.data) {
+              json = data;
+              break;
+            }
+          }
+        } catch {}
       }
-      const json = await response.json();
+
+      if (!json) {
+        throw new Error("Could not reach operations telemetry endpoint");
+      }
       if (json && json.success && json.data) {
         const d = json.data;
         setRawDashboardData(d);

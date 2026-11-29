@@ -8,6 +8,7 @@ import {
   companies,
   saveCustomCompany,
   saveDossierForCompany,
+  loadSourcesForCompany,
   type CompanyName,
   type CompanyInfo,
   type Section,
@@ -81,6 +82,7 @@ export function SetupScreen({
 
     // Register company immediately and switch active workspace
     saveCustomCompany(newCompanyInfo);
+    loadSourcesForCompany(newCompanyInfo.name, newCompanyInfo);
     onAddCompany?.(newCompanyInfo);
     onCompanyChange?.(newCompanyInfo.name);
 

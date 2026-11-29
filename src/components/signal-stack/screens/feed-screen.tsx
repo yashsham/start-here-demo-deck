@@ -51,7 +51,8 @@ export function FeedScreen({
         } catch {}
       }
     }
-    return previewSignals;
+    if (company.toLowerCase() === "edxso") return previewSignals;
+    return [];
   });
 
   const [analyzeModalOpen, setAnalyzeModalOpen] = useState(false);
@@ -74,7 +75,12 @@ export function FeedScreen({
         } catch {}
       }
     }
-    setSignalsList(previewSignals);
+    if (company.toLowerCase() === "edxso") {
+      setSignalsList(previewSignals);
+    } else {
+      setSignalsList([]);
+      void handleDiscoverSignals();
+    }
   }, [company]);
 
   const handleDiscoverSignals = async () => {
@@ -85,17 +91,16 @@ export function FeedScreen({
     });
 
     try {
-      const domain = companyInfo?.domain || `${company.toLowerCase()}.com`;
+      const domain = companyInfo?.domain || `${company.toLowerCase().replace(/[^a-z0-9]/g, "")}.co`;
       const industry = companyInfo?.industry || "Enterprise Technology";
       const freshSignals = await discoverSignalsWithAI(company, domain, industry);
 
       if (Array.isArray(freshSignals) && freshSignals.length > 0) {
-        const merged = [...freshSignals, ...signalsList];
-        setSignalsList(merged);
+        setSignalsList(freshSignals);
         if (typeof window !== "undefined") {
           window.localStorage.setItem(
             `${CUSTOM_SIGNALS_STORAGE_KEY}_${company}`,
-            JSON.stringify(merged)
+            JSON.stringify(freshSignals)
           );
         }
         toast.success(`Discovered ${freshSignals.length} Real-Time Intelligence Signals!`, {
@@ -312,7 +317,17 @@ export function FeedScreen({
       </div>
 
       {/* Signals Timeline List */}
-      {filteredSignals.length > 0 ? (
+      {isDiscovering && filteredSignals.length === 0 ? (
+        <div className="signal-panel p-12 text-center space-y-3">
+          <Loader2 className="mx-auto size-7 animate-spin text-brand" />
+          <p className="text-sm font-semibold text-foreground">
+            Discovering Real-Time Market Signals for {company}...
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Scanning Google News, Tavily web crawl, and competitor developments via Groq openai/gpt-oss-120b.
+          </p>
+        </div>
+      ) : filteredSignals.length > 0 ? (
         <div className="space-y-4">
           {filteredSignals.map((signal) => (
             <SignalCard
@@ -326,10 +341,11 @@ export function FeedScreen({
         <EmptyState
           icon={Radio}
           title="No Matching Intelligence Signals"
-          description="Try relaxing your category, urgency, or keyword filters to broaden the signal stream."
+          description={`No active signals mapped for ${company}. Launch live discovery to extract real-time market events.`}
           action={
-            <Button variant="outline" size="sm" onClick={handleResetFilters} className="text-xs">
-              Clear All Filters
+            <Button variant="outline" size="sm" onClick={handleDiscoverSignals} className="text-xs gap-1.5">
+              <Sparkles className="size-3.5 text-brand" />
+              <span>Discover Real-Time Signals</span>
             </Button>
           }
         />

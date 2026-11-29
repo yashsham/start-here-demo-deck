@@ -9,6 +9,8 @@ import { EmptyState } from "../components/empty-state";
 import {
   previewSources,
   categories,
+  loadSourcesForCompany,
+  saveSourcesForCompany,
   type Category,
   type PreviewSource,
   type CompanyName,
@@ -25,63 +27,7 @@ export function SignalsScreen({
   const [selectedCategory, setSelectedCategory] = useState<Category>("Customers");
 
   const initialSources = useMemo<PreviewSource[]>(() => {
-    if (company.toLowerCase() === "edxso") return previewSources;
-
-    const domain = companyInfo?.domain || `${company.toLowerCase()}.com`;
-    return [
-      {
-        id: "src-live-1",
-        name: `${company} Official Releases & Product News`,
-        url: `https://${domain}`,
-        type: "Official",
-        category: "Customers",
-        status: "Approved",
-        rationale: `Authoritative direct public announcements and enterprise customer updates from ${company}.`,
-        specificity: 92,
-        credibility: 98,
-        recency: "12m ago",
-        health: "Healthy",
-      },
-      {
-        id: "src-live-2",
-        name: `${company} Competitor & Peer Benchmarks`,
-        url: `https://news.google.com/search?q=${encodeURIComponent(company)}`,
-        type: "News",
-        category: "Competitors",
-        status: "Approved",
-        rationale: `Direct market benchmarking against ${company}'s active industry competitors.`,
-        specificity: 88,
-        credibility: 92,
-        recency: "24m ago",
-        health: "Healthy",
-      },
-      {
-        id: "src-live-3",
-        name: `${companyInfo?.industry || "Enterprise"} Regulatory Gazette`,
-        url: `https://www.sec.gov/edgar`,
-        type: "News",
-        category: "Market",
-        status: "Approved",
-        rationale: `Statutory, compliance, and jurisdictional monitoring affecting ${company}.`,
-        specificity: 95,
-        credibility: 97,
-        recency: "1h ago",
-        health: "Healthy",
-      },
-      {
-        id: "src-live-4",
-        name: `${company} Internal Product & Org Signals`,
-        url: `https://${domain}/about`,
-        type: "Internal",
-        category: "Internal",
-        status: "Approved",
-        rationale: `Hiring velocity, strategic initiatives, and organizational shifts at ${company}.`,
-        specificity: 86,
-        credibility: 94,
-        recency: "35m ago",
-        health: "Healthy",
-      },
-    ];
+    return loadSourcesForCompany(company, companyInfo);
   }, [company, companyInfo]);
 
   const [sourcesList, setSourcesList] = useState<PreviewSource[]>(initialSources);
@@ -95,18 +41,22 @@ export function SignalsScreen({
   const visibleSources = sourcesList.filter((s) => s.category === selectedCategory);
 
   const handleApprove = (source: PreviewSource) => {
-    setSourcesList((prev) =>
-      prev.map((s) => (s.id === source.id ? { ...s, status: "Approved" } : s))
-    );
+    setSourcesList((prev) => {
+      const updated = prev.map((s) => (s.id === source.id ? { ...s, status: "Approved" as const } : s));
+      saveSourcesForCompany(company, updated);
+      return updated;
+    });
     toast.success(`Approved source: ${source.name}`, {
       description: "Source promoted to active intelligence indexing.",
     });
   };
 
   const handleReject = (source: PreviewSource) => {
-    setSourcesList((prev) =>
-      prev.map((s) => (s.id === source.id ? { ...s, status: "Rejected" } : s))
-    );
+    setSourcesList((prev) => {
+      const updated = prev.map((s) => (s.id === source.id ? { ...s, status: "Rejected" as const } : s));
+      saveSourcesForCompany(company, updated);
+      return updated;
+    });
     toast.error(`Rejected source: ${source.name}`, {
       description: "Source excluded from weekly briefing candidates.",
     });

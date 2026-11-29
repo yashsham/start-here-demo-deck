@@ -21,6 +21,7 @@ import {
   loadAllCompanies,
   saveCustomCompany,
   previewSources,
+  loadSourcesForCompany,
   type CompanyName,
   type CompanyInfo,
   type Section,
@@ -44,16 +45,19 @@ export function AppShell({ page }: { page: Section }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isDark, setIsDark] = useState(false);
-  const [sources, setSources] = useState<PreviewSource[]>(previewSources);
+  const [sources, setSources] = useState<PreviewSource[]>(() => loadSourcesForCompany(company));
 
   useEffect(() => {
     if (typeof window !== "undefined") {
       window.localStorage.setItem("signal_stack_active_company", company);
     }
-  }, [company]);
+    const currentInfo = companiesList.find((c) => c.name.toLowerCase() === company.toLowerCase());
+    setSources(loadSourcesForCompany(company, currentInfo));
+  }, [company, companiesList]);
 
   const handleAddCompany = (newCompany: CompanyInfo) => {
     saveCustomCompany(newCompany);
+    loadSourcesForCompany(newCompany.name, newCompany);
     setCompaniesList(loadAllCompanies());
     setCompany(newCompany.name);
   };
@@ -201,6 +205,7 @@ export function AppShell({ page }: { page: Section }) {
               {page === "overview" && (
                 <OverviewScreen
                   company={company}
+                  companyInfo={currentCompanyInfo}
                   onNavigate={handleNavigate}
                 />
               )}
@@ -241,6 +246,8 @@ export function AppShell({ page }: { page: Section }) {
                 <SourcesScreen
                   sources={sources}
                   setSources={setSources}
+                  company={company}
+                  companyInfo={currentCompanyInfo}
                 />
               )}
               {page === "feed" && (
@@ -256,7 +263,10 @@ export function AppShell({ page }: { page: Section }) {
                 />
               )}
               {page === "automation" && (
-                <AutomationScreen />
+                <AutomationScreen
+                  company={company}
+                  companyInfo={currentCompanyInfo}
+                />
               )}
               {page === "operations" && (
                 <OperationsScreen />

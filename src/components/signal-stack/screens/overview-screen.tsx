@@ -1,3 +1,4 @@
+import { useState, useEffect } from "react";
 import {
   Globe2,
   Radio,
@@ -9,26 +10,108 @@ import {
   AlertTriangle,
   Zap,
   Sparkles,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MetricCard } from "../components/metric-card";
 import { SignalCard } from "../components/signal-card";
 import { SourceHealthBadge } from "../components/source-health-badge";
-import { previewSignals, previewSources, type CompanyName, type Section, type PreviewSignal } from "../data";
+import {
+  previewSignals,
+  CUSTOM_SIGNALS_STORAGE_KEY,
+  loadSourcesForCompany,
+  type CompanyName,
+  type CompanyInfo,
+  type Section,
+  type PreviewSignal,
+  type PreviewSource,
+} from "../data";
+import { discoverSignalsWithAI } from "@/lib/groq";
 
 export function OverviewScreen({
   company,
+  companyInfo,
   onNavigate,
   onInspectSignal,
 }: {
   company: CompanyName;
+  companyInfo?: CompanyInfo;
   onNavigate: (section: Section) => void;
   onInspectSignal?: (signal: PreviewSignal) => void;
 }) {
-  const companySignals = previewSignals.filter((s) => s.company === company);
-  const activeSignals = companySignals.length > 0 ? companySignals : previewSignals.slice(0, 3);
-  const opportunities = previewSignals.filter((s) => s.type === "Opportunity");
-  const threats = previewSignals.filter((s) => s.type === "Threat");
+  const [signalsList, setSignalsList] = useState<PreviewSignal[]>(() => {
+    if (typeof window !== "undefined") {
+      const stored = window.localStorage.getItem(`${CUSTOM_SIGNALS_STORAGE_KEY}_${company}`);
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        } catch {}
+      }
+    }
+    if (company.toLowerCase() === "edxso") return previewSignals;
+    return [];
+  });
+
+  const [sourcesList, setSourcesList] = useState<PreviewSource[]>(() => {
+    return loadSourcesForCompany(company, companyInfo);
+  });
+
+  const [isLoadingSignals, setIsLoadingSignals] = useState(false);
+
+  useEffect(() => {
+    const freshSources = loadSourcesForCompany(company, companyInfo);
+    setSourcesList(freshSources);
+
+    if (typeof window !== "undefined") {
+      const stored = window.localStorage.getItem(`${CUSTOM_SIGNALS_STORAGE_KEY}_${company}`);
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setSignalsList(parsed);
+            return;
+          }
+        } catch {}
+      }
+    }
+
+    if (company.toLowerCase() === "edxso") {
+      setSignalsList(previewSignals);
+    } else {
+      // Auto-discover signals in real-time for custom target company!
+      void autoDiscoverForCompany();
+    }
+  }, [company, companyInfo]);
+
+  const autoDiscoverForCompany = async () => {
+    setIsLoadingSignals(true);
+    try {
+      const domain = companyInfo?.domain || `${company.toLowerCase().replace(/[^a-z0-9]/g, "")}.co`;
+      const industry = companyInfo?.industry || "Enterprise Technology";
+      const fresh = await discoverSignalsWithAI(company, domain, industry);
+      if (Array.isArray(fresh) && fresh.length > 0) {
+        setSignalsList(fresh);
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem(
+            `${CUSTOM_SIGNALS_STORAGE_KEY}_${company}`,
+            JSON.stringify(fresh)
+          );
+        }
+      }
+    } catch (_err) {
+      // If error, signals remain empty or cached
+    } finally {
+      setIsLoadingSignals(false);
+    }
+  };
+
+  const activeSignals = signalsList.slice(0, 3);
+  const opportunities = signalsList.filter((s) => s.type === "Opportunity");
+  const threats = signalsList.filter((s) => s.type === "Threat");
+
+  const sourcesCount = String(sourcesList.length).padStart(2, "0");
+  const signalsCount = String(signalsList.length).padStart(2, "0");
 
   return (
     <div className="space-y-6">
@@ -43,7 +126,7 @@ export function OverviewScreen({
               Intelligence Briefing Scheduled · Monday 09:00 IST
             </h2>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
-              {activeSignals.length} verified candidate signals awaiting executive review for {company}.
+              {signalsList.length} verified candidate signals awaiting executive review for {company}.
             </p>
           </div>
         </div>
@@ -62,8 +145,8 @@ export function OverviewScreen({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
           label="Active Sources"
-          value="08"
-          description="8 tracked feeds · 1 duplicate alert"
+          value={sourcesCount}
+          description={`${sourcesList.length} tracked feeds · Real-time indexed`}
           icon={Globe2}
           tone="brand"
           trend="+2 feeds"
@@ -71,7 +154,7 @@ export function OverviewScreen({
         />
         <MetricCard
           label="Synthesized Signals"
-          value="06"
+          value={signalsCount}
           description="Across 4 intelligence quadrants"
           icon={Radio}
           tone="cyan"
@@ -103,7 +186,7 @@ export function OverviewScreen({
           <div className="flex items-center justify-between">
             <div>
               <h2 className="signal-display text-sm font-bold text-foreground sm:text-base">
-                High-Impact Developments
+                High-Impact Developments · {company}
               </h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 Priority signals filtered for {company} leadership
@@ -120,15 +203,39 @@ export function OverviewScreen({
             </Button>
           </div>
 
-          <div className="space-y-3.5">
-            {activeSignals.map((signal) => (
-              <SignalCard
-                key={signal.id}
-                signal={signal}
-                onInspectEvidence={onInspectSignal}
-              />
-            ))}
-          </div>
+          {isLoadingSignals ? (
+            <div className="py-12 text-center space-y-3">
+              <Loader2 className="mx-auto size-6 animate-spin text-brand" />
+              <p className="text-xs text-muted-foreground">
+                Discovering real-time intelligence signals for {company}...
+              </p>
+            </div>
+          ) : activeSignals.length > 0 ? (
+            <div className="space-y-3.5">
+              {activeSignals.map((signal) => (
+                <SignalCard
+                  key={signal.id}
+                  signal={signal}
+                  onInspectEvidence={onInspectSignal}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="py-8 text-center border border-dashed border-border rounded-lg space-y-3">
+              <p className="text-xs text-muted-foreground">
+                No signals yet for {company}. Launch automated discovery to index real-time market events.
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={autoDiscoverForCompany}
+                className="text-xs gap-1.5"
+              >
+                <Sparkles className="size-3.5 text-brand" />
+                <span>Discover Signals Now</span>
+              </Button>
+            </div>
+          )}
         </section>
 
         {/* Right: Quadrant Balance, Health, Readiness */}
@@ -136,7 +243,7 @@ export function OverviewScreen({
           {/* Opportunities vs Threats Widget */}
           <section className="signal-panel p-5">
             <h3 className="signal-display text-xs font-bold uppercase tracking-wider text-muted-foreground">
-              Strategic Radar Balance
+              Strategic Radar Balance · {company}
             </h3>
 
             <div className="mt-4 grid grid-cols-2 gap-3">
@@ -164,7 +271,7 @@ export function OverviewScreen({
             </div>
 
             <div className="mt-4 rounded-lg bg-secondary/50 p-3 text-xs leading-relaxed text-muted-foreground">
-              Market signals lean heavily toward compliance expansion; competitor discounting is currently the chief downside pressure.
+              Radar active for {company}. {opportunities.length} upside vectors vs {threats.length} defensive considerations currently mapped.
             </div>
           </section>
 
@@ -172,7 +279,7 @@ export function OverviewScreen({
           <section className="signal-panel p-5">
             <div className="flex items-center justify-between">
               <h3 className="signal-display text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Monitored Feeds Health
+                Monitored Feeds · {company}
               </h3>
               <Button
                 variant="ghost"
@@ -185,7 +292,7 @@ export function OverviewScreen({
             </div>
 
             <div className="mt-3 divide-y divide-border/60">
-              {previewSources.slice(0, 4).map((source) => (
+              {sourcesList.slice(0, 4).map((source) => (
                 <div key={source.id} className="flex items-center justify-between py-2.5 text-xs">
                   <div className="min-w-0 flex-1 pr-3">
                     <span className="block truncate font-semibold text-foreground">
@@ -210,15 +317,15 @@ export function OverviewScreen({
             <div className="mt-3 space-y-2 text-xs">
               <div className="flex justify-between text-muted-foreground">
                 <span>Domain Crawl</span>
-                <span className="font-semibold text-success">Verified</span>
+                <span className="font-semibold text-success">Verified Active</span>
               </div>
               <div className="flex justify-between text-muted-foreground">
                 <span>Founder Context Intake</span>
-                <span className="font-semibold text-brand">10 Questions Ready</span>
+                <span className="font-semibold text-brand">Adaptive Q&amp;A Ready</span>
               </div>
               <div className="flex justify-between text-muted-foreground">
                 <span>Brief Template Synthesis</span>
-                <span className="font-semibold text-foreground">10 Sections Active</span>
+                <span className="font-semibold text-foreground">10 Sections Calibrated</span>
               </div>
             </div>
           </section>

@@ -455,6 +455,175 @@ export const previewSources: PreviewSource[] = [
   },
 ];
 
+export const CUSTOM_SOURCES_STORAGE_KEY = "signal_stack_custom_sources";
+
+export function getDefaultSourcesForCompany(
+  company: string,
+  companyInfo?: CompanyInfo
+): PreviewSource[] {
+  if (company.toLowerCase() === "edxso") {
+    return previewSources;
+  }
+
+  const cleanDomain =
+    companyInfo?.domain?.replace(/^https?:\/\//, "").replace(/\/.*$/, "") ||
+    `${company.toLowerCase().replace(/[^a-z0-9]/g, "")}.com`;
+  const domainSlug = cleanDomain.split(".")[0];
+  const industry = companyInfo?.industry || "Technology & Enterprise Solutions";
+
+  return [
+    {
+      id: `src-${domainSlug}-1`,
+      name: `${company} Official Portal & Enterprise Client Notices`,
+      url: cleanDomain,
+      category: "Customers",
+      rationale: `Primary corporate source for direct announcements, client case studies, and official press releases from ${company}.`,
+      specificity: 96,
+      credibility: 99,
+      recency: "12m ago",
+      health: "Healthy",
+      status: "Approved",
+      type: "Official",
+      lastCrawl: "Today, 09:00 AM",
+      coverageTopic: "Corporate Strategy & Product Releases",
+    },
+    {
+      id: `src-${domainSlug}-2`,
+      name: `${company} Customer Sentiment & App Store Diagnostics`,
+      url: `play.google.com/store/apps/details?id=com.${domainSlug}`,
+      category: "Customers",
+      rationale: `Direct student, client, and customer satisfaction logs, feature requests, and operational feedback.`,
+      specificity: 90,
+      credibility: 88,
+      recency: "42m ago",
+      health: "Healthy",
+      status: "Approved",
+      type: "Community",
+      lastCrawl: "Today, 08:30 AM",
+      coverageTopic: "Customer Sentiment & Quality Feedback",
+    },
+    {
+      id: `src-${domainSlug}-3`,
+      name: `${company} Peer & Competitor Benchmark Index`,
+      url: `news.google.com/search?q=${encodeURIComponent(company + " competitor")}`,
+      category: "Competitors",
+      rationale: `Real-time comparative analysis tracking rival positioning, funding rounds, and market share movements.`,
+      specificity: 89,
+      credibility: 92,
+      recency: "1h ago",
+      health: "Healthy",
+      status: "Approved",
+      type: "News",
+      lastCrawl: "Today, 07:15 AM",
+      coverageTopic: "Competitive Intelligence & Market Positioning",
+    },
+    {
+      id: `src-${domainSlug}-4`,
+      name: `Venture & Market Intelligence Feed (${industry})`,
+      url: `entrackr.com/tag/${domainSlug}`,
+      category: "Competitors",
+      rationale: `Investigative reporting on capitalization, M&A activity, and strategic moves in the ${industry} ecosystem.`,
+      specificity: 87,
+      credibility: 91,
+      recency: "3h ago",
+      health: "Healthy",
+      status: "Approved",
+      type: "News",
+      lastCrawl: "Yesterday",
+      coverageTopic: "M&A, Funding & Commercial Consolidation",
+    },
+    {
+      id: `src-${domainSlug}-5`,
+      name: `Statutory Gazette & Regulatory Filings (${industry})`,
+      url: "mca.gov.in/content/mca/global/en/home.html",
+      category: "Market",
+      rationale: `Statutory compliance, ministry circulars, and jurisdictional oversight impacting ${company}.`,
+      specificity: 97,
+      credibility: 99,
+      recency: "4h ago",
+      health: "Healthy",
+      status: "Approved",
+      type: "Official",
+      lastCrawl: "Today, 05:00 AM",
+      coverageTopic: "Statutory Compliance & Policy Guidelines",
+    },
+    {
+      id: `src-${domainSlug}-6`,
+      name: `Sector Macro Index & Economic Briefs`,
+      url: "economictimes.indiatimes.com/industry",
+      category: "Market",
+      rationale: `Macroeconomic trends, procurement cycles, and regulatory trends across ${industry}.`,
+      specificity: 84,
+      credibility: 94,
+      recency: "2h ago",
+      health: "Healthy",
+      status: "Approved",
+      type: "News",
+      lastCrawl: "Today, 06:45 AM",
+      coverageTopic: "Macro Trends & Industry Spending",
+    },
+    {
+      id: `src-${domainSlug}-7`,
+      name: `${company} Executive Leadership & Org Announcements`,
+      url: `linkedin.com/company/${domainSlug}`,
+      category: "Internal",
+      rationale: `Executive hiring velocity, strategic promotions, and corporate restructuring announcements.`,
+      specificity: 93,
+      credibility: 95,
+      recency: "18m ago",
+      health: "Healthy",
+      status: "Approved",
+      type: "Internal",
+      lastCrawl: "Today, 09:12 AM",
+      coverageTopic: "Leadership Velocity & Org Strategy",
+    },
+    {
+      id: `src-${domainSlug}-8`,
+      name: `${company} Careers & Technical Initiatives Portal`,
+      url: `${cleanDomain}/careers`,
+      category: "Internal",
+      rationale: `Headcount growth, engineering priorities, and departmental expansion mapped from open job specifications.`,
+      specificity: 88,
+      credibility: 96,
+      recency: "1d ago",
+      health: "Healthy",
+      status: "Approved",
+      type: "Internal",
+      lastCrawl: "Yesterday",
+      coverageTopic: "Talent Acquisition & Product Roadmap",
+    },
+  ];
+}
+
+export function loadSourcesForCompany(
+  company: string,
+  companyInfo?: CompanyInfo
+): PreviewSource[] {
+  if (typeof window === "undefined") {
+    return getDefaultSourcesForCompany(company, companyInfo);
+  }
+  try {
+    const raw = window.localStorage.getItem(`${CUSTOM_SOURCES_STORAGE_KEY}_${company}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch {}
+  const defaults = getDefaultSourcesForCompany(company, companyInfo);
+  saveSourcesForCompany(company, defaults);
+  return defaults;
+}
+
+export function saveSourcesForCompany(company: string, sources: PreviewSource[]) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(`${CUSTOM_SOURCES_STORAGE_KEY}_${company}`, JSON.stringify(sources));
+  } catch (e) {
+    console.warn("Failed to persist sources:", e);
+  }
+}
+
+
 export interface PreviewSignal {
   id: string;
   category: Category;

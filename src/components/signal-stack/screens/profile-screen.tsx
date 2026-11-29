@@ -180,7 +180,11 @@ export function ProfileScreen({
         } catch {}
       }
     }
-    setPillars(defaultPillars);
+    if (company.toLowerCase() === "edxso") {
+      setPillars(defaultPillars);
+    } else {
+      void handleRecalibrateWithAI();
+    }
   }, [company]);
 
   const handleRecalibrateWithAI = async () => {
