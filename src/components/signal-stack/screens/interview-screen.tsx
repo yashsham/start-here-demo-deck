@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import { MessageSquareText, Layers, CheckCircle, ChevronDown, Lock, Sparkles, Building2, User } from "lucide-react";
+import { useState, useEffect, useMemo } from "react";
+import { MessageSquareText, Layers, CheckCircle, ChevronDown, Lock, Sparkles, Building2, User, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -23,8 +23,15 @@ export function InterviewScreen({
   companyInfo?: CompanyInfo;
   onNavigate: (section: Section) => void;
 }) {
-  const initialQuestions = (questionsByCompany as any)[company] || questionsByCompany["EDXSO"];
-  const [questions, setQuestions] = useState(initialQuestions);
+  const initialQuestions = useMemo<string[]>(() => {
+    const raw = (questionsByCompany as any)[company] || questionsByCompany["EDXSO"] || [];
+    if (Array.isArray(raw)) {
+      return raw.map((q: any) => (typeof q === "string" ? q : q?.question || String(q))).filter(Boolean);
+    }
+    return ["What is your primary strategic focus for this quarter?"];
+  }, [company]);
+
+  const [questions, setQuestions] = useState<string[]>(initialQuestions);
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<Record<number, string>>({});
   const [skipped, setSkipped] = useState<number[]>([]);
@@ -41,25 +48,37 @@ export function InterviewScreen({
     if (!(questionsByCompany as any)[company]) {
       void fetchTailoredQuestions();
     } else {
-      setQuestions((questionsByCompany as any)[company]);
+      const predefined = (questionsByCompany as any)[company] || [];
+      const cleanStrings = predefined.map((q: any) => (typeof q === "string" ? q : q?.question || String(q)));
+      setQuestions(cleanStrings.length > 0 ? cleanStrings : initialQuestions);
     }
   }, [company]);
 
   const fetchTailoredQuestions = async () => {
     setIsGeneratingQuestions(true);
     try {
-      const domain = companyInfo?.domain || `${company.toLowerCase()}.com`;
+      const domain = companyInfo?.domain || `${company.toLowerCase().replace(/[^a-z0-9]/g, "")}.com`;
       const industry = companyInfo?.industry || "Enterprise SaaS";
       const customQuestions = await generateQuestionsForCompany(company, domain, industry);
       if (Array.isArray(customQuestions) && customQuestions.length > 0) {
-        setQuestions(customQuestions);
+        // ALWAYS convert to clean strings to prevent React object child errors
+        const questionStrings = customQuestions
+          .map((q: any) => (typeof q === "string" ? q : q?.question || ""))
+          .filter(Boolean);
+        if (questionStrings.length > 0) {
+          setQuestions(questionStrings);
+          return;
+        }
       }
     } catch (_err) {
       // Fallback to default questions
-      setQuestions(questionsByCompany["EDXSO"]);
     } finally {
       setIsGeneratingQuestions(false);
     }
+
+    const fallback = (questionsByCompany as any)[company] || questionsByCompany["EDXSO"] || [];
+    const strings = fallback.map((q: any) => (typeof q === "string" ? q : q?.question || String(q))).filter(Boolean);
+    setQuestions(strings.length > 0 ? strings : initialQuestions);
   };
 
   const handleNext = async () => {
@@ -114,29 +133,58 @@ export function InterviewScreen({
   const skippedCount = skipped.length;
   const totalCompleted = answeredCount + skippedCount;
 
-  // Profile dimensions mapped to question indices
-  const profilePillars = [
-    { title: "Institutional Focus & Urgency", qIdx: 0 },
-    { title: "Target Personas & Scale", qIdx: 1 },
-    { title: "Implementation Bottlenecks", qIdx: 2 },
-    { title: "Trust & Proof-Points", qIdx: 3 },
-    { title: "Competitive Substitutes", qIdx: 4 },
-    { title: "Regulatory Tailwinds", qIdx: 5 },
-    { title: "12-Month Expansion Milestones", qIdx: 6 },
-    { title: "Early Leading Indicators", qIdx: 7 },
-    { title: "Confidential Constraints", qIdx: 8 },
-    { title: "Executive Decision Mandate", qIdx: 9 },
+  if (isGeneratingQuestions) {
+    return (
+      <div className="signal-panel p-12 text-center space-y-4">
+        <div className="mx-auto grid size-12 place-items-center rounded-xl bg-brand-soft text-brand">
+          <Sparkles className="size-6 animate-pulse" />
+        </div>
+        <div>
+          <h3 className="signal-display text-base font-bold text-foreground">
+            Calibrating Strategic Interview Inquiries...
+          </h3>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Tailoring executive questions for <span className="font-semibold text-foreground">{company}</span> with Groq AI.
+          </p>
+        </div>
+        <div className="flex items-center justify-center gap-2 text-xs text-brand font-medium">
+          <Loader2 className="size-4 animate-spin" />
+          <span>Generating executive interview guide...</span>
+        </div>
+      </div>
+    );
+  }
+
+  const defaultPillarTitles = [
+    "Institutional Focus & Urgency",
+    "Target Personas & Scale",
+    "Implementation Bottlenecks",
+    "Trust & Proof-Points",
+    "Competitive Substitutes",
+    "Regulatory Tailwinds",
+    "12-Month Expansion Milestones",
+    "Early Leading Indicators",
+    "Confidential Constraints",
+    "Executive Decision Mandate",
   ];
+
+  // Dynamically map pillars to the active question count
+  const profilePillars = (questions.length > 0 ? questions : ["Question 1"]).map((_, idx) => ({
+    title: defaultPillarTitles[idx] || `Strategic Dimension ${idx + 1}`,
+    qIdx: idx,
+  }));
+
+  const safeStep = Math.max(0, Math.min(step, Math.max(0, questions.length - 1)));
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.7fr)_minmax(320px,1.1fr)]">
       {/* Left: Active Question Card */}
       <InterviewQuestionCard
-        questionNumber={step}
-        totalQuestions={questions.length}
-        questionText={questions[step] ?? ""}
-        answer={answers[step] ?? ""}
-        onAnswerChange={(val) => setAnswers((prev) => ({ ...prev, [step]: val }))}
+        questionNumber={safeStep}
+        totalQuestions={Math.max(1, questions.length)}
+        questionText={questions[safeStep] ?? "What is your primary operational objective?"}
+        answer={answers[safeStep] ?? ""}
+        onAnswerChange={(val) => setAnswers((prev) => ({ ...prev, [safeStep]: val }))}
         onPrevious={handlePrevious}
         onNext={handleNext}
         onSkip={handleSkip}

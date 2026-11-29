@@ -35,7 +35,15 @@ export function InterviewQuestionCard({
     suggestedAreas: ["Strategy", "Execution", "Pain Points"],
   };
 
-  const progressPercent = Math.round(((questionNumber + 1) / totalQuestions) * 100);
+  const safeTotal = Math.max(1, totalQuestions);
+  const safeNumber = Math.max(0, Math.min(questionNumber, safeTotal - 1));
+  const progressPercent = Math.round(((safeNumber + 1) / safeTotal) * 100);
+
+  // Bulletproof: Convert questionText to string even if an object is mistakenly passed
+  const displayQuestion =
+    typeof questionText === "string"
+      ? questionText
+      : (questionText as any)?.question || String(questionText || "");
 
   return (
     <section className="signal-panel p-5 sm:p-7 space-y-6">
@@ -50,7 +58,7 @@ export function InterviewQuestionCard({
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="outline" className="text-xs font-semibold">
-            Question {questionNumber + 1} of {totalQuestions}
+            Question {safeNumber + 1} of {safeTotal}
           </Badge>
           <span className="text-xs font-bold text-brand">{progressPercent}%</span>
         </div>
@@ -64,7 +72,7 @@ export function InterviewQuestionCard({
           <span>Core Inquiry</span>
         </div>
         <h3 className="signal-display mt-3 text-base font-bold leading-relaxed text-foreground sm:text-xl">
-          {questionText}
+          {displayQuestion}
         </h3>
 
         {showGuidance && (
