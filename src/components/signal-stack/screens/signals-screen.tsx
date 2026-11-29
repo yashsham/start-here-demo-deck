@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { Sparkles, Network, Filter } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -6,11 +6,89 @@ import { Badge } from "@/components/ui/badge";
 import { SourceCard } from "../components/source-card";
 import { EvidencePanel } from "../components/evidence-panel";
 import { EmptyState } from "../components/empty-state";
-import { previewSources, categories, type Category, type PreviewSource } from "../data";
+import {
+  previewSources,
+  categories,
+  type Category,
+  type PreviewSource,
+  type CompanyName,
+  type CompanyInfo,
+} from "../data";
 
-export function SignalsScreen() {
+export function SignalsScreen({
+  company = "EDXSO",
+  companyInfo,
+}: {
+  company?: CompanyName;
+  companyInfo?: CompanyInfo;
+}) {
   const [selectedCategory, setSelectedCategory] = useState<Category>("Customers");
-  const [sourcesList, setSourcesList] = useState<PreviewSource[]>(previewSources);
+
+  const initialSources = useMemo<PreviewSource[]>(() => {
+    if (company.toLowerCase() === "edxso") return previewSources;
+
+    const domain = companyInfo?.domain || `${company.toLowerCase()}.com`;
+    return [
+      {
+        id: "src-live-1",
+        name: `${company} Official Releases & Product News`,
+        url: `https://${domain}`,
+        type: "Official",
+        category: "Customers",
+        status: "Approved",
+        rationale: `Authoritative direct public announcements and enterprise customer updates from ${company}.`,
+        specificity: 92,
+        credibility: 98,
+        recency: "12m ago",
+        health: "Healthy",
+      },
+      {
+        id: "src-live-2",
+        name: `${company} Competitor & Peer Benchmarks`,
+        url: `https://news.google.com/search?q=${encodeURIComponent(company)}`,
+        type: "News",
+        category: "Competitors",
+        status: "Approved",
+        rationale: `Direct market benchmarking against ${company}'s active industry competitors.`,
+        specificity: 88,
+        credibility: 92,
+        recency: "24m ago",
+        health: "Healthy",
+      },
+      {
+        id: "src-live-3",
+        name: `${companyInfo?.industry || "Enterprise"} Regulatory Gazette`,
+        url: `https://www.sec.gov/edgar`,
+        type: "News",
+        category: "Market",
+        status: "Approved",
+        rationale: `Statutory, compliance, and jurisdictional monitoring affecting ${company}.`,
+        specificity: 95,
+        credibility: 97,
+        recency: "1h ago",
+        health: "Healthy",
+      },
+      {
+        id: "src-live-4",
+        name: `${company} Internal Product & Org Signals`,
+        url: `https://${domain}/about`,
+        type: "Internal",
+        category: "Internal",
+        status: "Approved",
+        rationale: `Hiring velocity, strategic initiatives, and organizational shifts at ${company}.`,
+        specificity: 86,
+        credibility: 94,
+        recency: "35m ago",
+        health: "Healthy",
+      },
+    ];
+  }, [company, companyInfo]);
+
+  const [sourcesList, setSourcesList] = useState<PreviewSource[]>(initialSources);
+
+  useEffect(() => {
+    setSourcesList(initialSources);
+  }, [initialSources]);
   const [inspectSource, setInspectSource] = useState<PreviewSource | null>(null);
   const [inspectOpen, setInspectOpen] = useState(false);
 

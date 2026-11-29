@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Filter, SlidersHorizontal, Radio, Search, RotateCcw, Sparkles, Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -16,10 +16,24 @@ import {
 import { SignalCard } from "../components/signal-card";
 import { EvidencePanel } from "../components/evidence-panel";
 import { EmptyState } from "../components/empty-state";
-import { previewSignals, categories, type PreviewSignal, type Category } from "../data";
-import { classifySignalEventWithAI } from "@/lib/groq";
+import {
+  previewSignals,
+  categories,
+  CUSTOM_SIGNALS_STORAGE_KEY,
+  type PreviewSignal,
+  type Category,
+  type CompanyName,
+  type CompanyInfo,
+} from "../data";
+import { classifySignalEventWithAI, discoverSignalsWithAI } from "@/lib/groq";
 
-export function FeedScreen() {
+export function FeedScreen({
+  company = "EDXSO",
+  companyInfo,
+}: {
+  company?: CompanyName;
+  companyInfo?: CompanyInfo;
+}) {
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("All");
   const [typeFilter, setTypeFilter] = useState<string>("All");
@@ -27,11 +41,75 @@ export function FeedScreen() {
   const [businessAreaFilter, setBusinessAreaFilter] = useState<string>("All");
   const [inspectSignal, setInspectSignal] = useState<PreviewSignal | null>(null);
 
-  const [signalsList, setSignalsList] = useState<PreviewSignal[]>(previewSignals);
+  const [signalsList, setSignalsList] = useState<PreviewSignal[]>(() => {
+    if (typeof window !== "undefined") {
+      const stored = window.localStorage.getItem(`${CUSTOM_SIGNALS_STORAGE_KEY}_${company}`);
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        } catch {}
+      }
+    }
+    return previewSignals;
+  });
+
   const [analyzeModalOpen, setAnalyzeModalOpen] = useState(false);
   const [rawEventText, setRawEventText] = useState("");
   const [rawSourceUrl, setRawSourceUrl] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isDiscovering, setIsDiscovering] = useState(false);
+
+  // Sync signals when company changes
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const stored = window.localStorage.getItem(`${CUSTOM_SIGNALS_STORAGE_KEY}_${company}`);
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setSignalsList(parsed);
+            return;
+          }
+        } catch {}
+      }
+    }
+    setSignalsList(previewSignals);
+  }, [company]);
+
+  const handleDiscoverSignals = async () => {
+    if (isDiscovering) return;
+    setIsDiscovering(true);
+    toast.info(`Groq AI + Tavily: Discovering real-time signals for ${company}...`, {
+      description: "Extracting market, competitor, and customer intelligence events.",
+    });
+
+    try {
+      const domain = companyInfo?.domain || `${company.toLowerCase()}.com`;
+      const industry = companyInfo?.industry || "Enterprise Technology";
+      const freshSignals = await discoverSignalsWithAI(company, domain, industry);
+
+      if (Array.isArray(freshSignals) && freshSignals.length > 0) {
+        const merged = [...freshSignals, ...signalsList];
+        setSignalsList(merged);
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem(
+            `${CUSTOM_SIGNALS_STORAGE_KEY}_${company}`,
+            JSON.stringify(merged)
+          );
+        }
+        toast.success(`Discovered ${freshSignals.length} Real-Time Intelligence Signals!`, {
+          description: `Fresh live events mapped to ${company} radar.`,
+        });
+      }
+    } catch (err: any) {
+      toast.error("Signal discovery encountered an issue", {
+        description: err.message || "Maintaining existing signals.",
+      });
+    } finally {
+      setIsDiscovering(false);
+    }
+  };
 
   const businessAreas = Array.from(new Set(signalsList.map((s) => s.businessArea)));
 
@@ -115,7 +193,27 @@ export function FeedScreen() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleDiscoverSignals}
+            disabled={isDiscovering}
+            className="h-8 gap-1.5 px-3 text-xs font-semibold"
+          >
+            {isDiscovering ? (
+              <>
+                <Loader2 className="size-3.5 animate-spin text-brand" />
+                <span>Discovering Live...</span>
+              </>
+            ) : (
+              <>
+                <Radio className="size-3.5 text-brand" />
+                <span>Discover Signals (Groq + Tavily)</span>
+              </>
+            )}
+          </Button>
+
           <Button
             size="sm"
             onClick={() => setAnalyzeModalOpen(true)}

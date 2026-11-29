@@ -4,17 +4,36 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { toast } from "sonner";
-import { companies, researchDossiers, type CompanyName, type Section } from "../data";
+import {
+  companies,
+  saveCustomCompany,
+  saveDossierForCompany,
+  type CompanyName,
+  type CompanyInfo,
+  type Section,
+} from "../data";
 import { synthesizeCompanyResearch } from "@/lib/groq";
 
 export function SetupScreen({
   company,
+  onCompanyChange,
+  onAddCompany,
   onNavigate,
 }: {
   company: CompanyName;
+  onCompanyChange?: (name: CompanyName) => void;
+  onAddCompany?: (info: CompanyInfo) => void;
   onNavigate: (section: Section) => void;
 }) {
-  const current = companies.find((c) => c.name === company) ?? companies[0]!;
+  const current =
+    companies.find((c) => c.name.toLowerCase() === company.toLowerCase()) ??
+    companies[0] ??
+    {
+      name: company,
+      domain: `${company.toLowerCase().replace(/[^a-z0-9]/g, "")}.com`,
+      industry: "Enterprise Technology",
+    };
+
   const [name, setName] = useState<string>(current.name);
   const [url, setUrl] = useState<string>(`https://${current.domain}`);
   const [industry, setIndustry] = useState<string>(current.industry);
@@ -23,7 +42,7 @@ export function SetupScreen({
   const [completed, setCompleted] = useState(false);
 
   useEffect(() => {
-    const match = companies.find((c) => c.name === company);
+    const match = companies.find((c) => c.name.toLowerCase() === company.toLowerCase());
     if (match) {
       setName(match.name);
       setUrl(`https://${match.domain}`);
@@ -48,28 +67,44 @@ export function SetupScreen({
     setCompleted(false);
     setCurrentStage(0);
 
+    const cleanDomain = url.replace(/^https?:\/\//, "").replace(/\/.*$/, "") || `${name.toLowerCase()}.com`;
+    const newCompanyInfo: CompanyInfo = {
+      name: name.trim(),
+      domain: cleanDomain,
+      tagline: `${industry.trim() || "Technology"} Intelligence Target`,
+      industry: industry.trim() || "Technology & Enterprise Solutions",
+      stage: "Active Target",
+      monogram: name.trim().slice(0, 2).toUpperCase(),
+      hue: "brand",
+      isCustom: true,
+    };
+
+    // Register company immediately and switch active workspace
+    saveCustomCompany(newCompanyInfo);
+    onAddCompany?.(newCompanyInfo);
+    onCompanyChange?.(newCompanyInfo.name);
+
     // Progress stepper animation
     const interval = setInterval(() => {
       setCurrentStage((prev) => (prev < stages.length - 1 ? prev + 1 : prev));
     }, 800);
 
     try {
-      const generatedDossier = await synthesizeCompanyResearch(name, url, industry);
-      // Persist generated dossier into global registry
-      researchDossiers[name as CompanyName] = generatedDossier;
+      const generatedDossier = await synthesizeCompanyResearch(name.trim(), url, industry);
+      saveDossierForCompany(name.trim(), generatedDossier);
       clearInterval(interval);
       setCurrentStage(stages.length - 1);
       setIsProcessing(false);
       setCompleted(true);
-      toast.success("Groq AI: Research Dossier Synthesized!", {
+      toast.success(`Groq AI: Research Dossier Synthesized for ${name.trim()}!`, {
         description: `Generated verified facts, positioning, and products via openai/gpt-oss-120b.`,
       });
     } catch (err: any) {
       clearInterval(interval);
       setIsProcessing(false);
       setCompleted(true);
-      toast.info("Using baseline research fixtures", {
-        description: "Pipeline completed with local dossier calibration.",
+      toast.error("Live synthesis encountered an issue", {
+        description: err.message || "Falling back to baseline fixtures.",
       });
     }
   };

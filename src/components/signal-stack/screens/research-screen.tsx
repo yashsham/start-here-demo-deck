@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Building2,
   ExternalLink,
@@ -7,6 +7,9 @@ import {
   Globe,
   Copy,
   Check,
+  Sparkles,
+  Loader2,
+  RotateCcw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -20,7 +23,15 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { VerificationBadge } from "../components/verification-badge";
-import { researchDossiers, type CompanyName } from "../data";
+import {
+  researchDossiers,
+  getDossierForCompany,
+  saveDossierForCompany,
+  type CompanyName,
+  type CompanyInfo,
+  type ResearchDossier,
+} from "../data";
+import { synthesizeCompanyResearch } from "@/lib/groq";
 
 /**
  * Normalizes any evidence URL to its canonical root origin (e.g. https://www.edxso.com).
@@ -40,15 +51,54 @@ function normalizeCanonicalUrl(url?: string): string {
 
 export function ResearchScreen({
   company,
+  companyInfo,
   onInspectEvidenceUrl,
 }: {
   company: CompanyName;
+  companyInfo?: CompanyInfo;
   onInspectEvidenceUrl?: (url: string, snippet: string) => void;
 }) {
-  const dossier = researchDossiers[company] || researchDossiers.EDXSO;
+  const [dossier, setDossier] = useState<ResearchDossier>(() => {
+    return getDossierForCompany(company) ?? researchDossiers["EDXSO"]!;
+  });
+  const [isSynthesizing, setIsSynthesizing] = useState(false);
   const [activeTab, setActiveTab] = useState("overview");
   const [selectedFact, setSelectedFact] = useState<typeof dossier.factsVsAssumptions[0] | null>(null);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    const existing = getDossierForCompany(company);
+    if (existing) {
+      setDossier(existing);
+    } else {
+      void handleLiveRegenerate();
+    }
+  }, [company]);
+
+  const handleLiveRegenerate = async () => {
+    if (isSynthesizing) return;
+    setIsSynthesizing(true);
+    toast.info(`Groq AI: Synthesizing real-time research dossier for ${company}...`, {
+      description: "Analyzing domain positioning, offerings, and verified facts with openai/gpt-oss-120b.",
+    });
+
+    try {
+      const domain = companyInfo?.domain || `${company.toLowerCase().replace(/[^a-z0-9]/g, "")}.com`;
+      const industry = companyInfo?.industry || "Technology & Enterprise Solutions";
+      const freshDossier = await synthesizeCompanyResearch(company, domain, industry);
+      saveDossierForCompany(company, freshDossier);
+      setDossier(freshDossier);
+      toast.success(`Real-Time Research Dossier Ready for ${company}!`, {
+        description: "Verified facts, offerings, and strategic positioning calibrated.",
+      });
+    } catch (err: any) {
+      toast.error("Real-time research synthesis failed", {
+        description: err.message || "Falling back to baseline fixtures.",
+      });
+    } finally {
+      setIsSynthesizing(false);
+    }
+  };
 
   const handleCopyCitation = () => {
     if (!selectedFact) return;
@@ -74,7 +124,7 @@ export function ResearchScreen({
                   {dossier.company} Research Dossier
                 </h1>
                 <Badge variant="secondary" className="bg-success-soft text-success text-[10px] font-bold">
-                  Synthesized Dossier
+                  {isSynthesizing ? "Synthesizing Live..." : "Real-Time AI Dossier"}
                 </Badge>
               </div>
               <p className="mt-1 text-xs text-muted-foreground">
@@ -83,7 +133,26 @@ export function ResearchScreen({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleLiveRegenerate}
+              disabled={isSynthesizing}
+              className="h-8 gap-1.5 text-xs font-semibold"
+            >
+              {isSynthesizing ? (
+                <>
+                  <Loader2 className="size-3.5 animate-spin text-brand" />
+                  <span>Synthesizing...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="size-3.5 text-brand" />
+                  <span>Regenerate Live Dossier</span>
+                </>
+              )}
+            </Button>
             <Badge variant="outline" className="text-xs">
               Facts: {dossier.factsVsAssumptions.filter((f) => f.type === "Verified Fact").length}
             </Badge>

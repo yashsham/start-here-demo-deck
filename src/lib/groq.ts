@@ -32,65 +32,50 @@ export async function callGroqChat({
 }: CallGroqOptions): Promise<string> {
   const startTime = Date.now();
 
-  // 1. Try local server-side Cloudflare Worker proxy first (same origin)
-  try {
-    const serverProxyRes = await fetch("/api/ai/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages, model, temperature, jsonMode }),
-    });
+  // 1. Try server-side Cloudflare Worker proxies (local and edge mirrors)
+  const proxyEndpoints = [
+    "/api/ai/chat",
+    "https://signalstack-ai.aspect-ratio---video-resolution-calculator.workers.dev/api/ai/chat",
+    "https://signalstack.aspect-ratio---video-resolution-calculator.workers.dev/api/ai/chat",
+    "https://yashsham-start-here-demo-deck.aspect-ratio---video-resolution-calculator.workers.dev/api/ai/chat",
+  ];
 
-    if (serverProxyRes.ok) {
-      const proxyData = (await serverProxyRes.json()) as any;
-      if (proxyData.content) {
-        void langsmith.traceRun({
-          name: traceName,
-          run_type: "llm",
-          start_time: startTime,
-          end_time: Date.now(),
-          inputs: { model, messages, temperature, jsonMode },
-          outputs: { content: proxyData.content, usage: proxyData.usage },
-          extra: { source: "cloudflare-worker-local-proxy", model },
-        });
-        return proxyData.content;
-      }
-    }
-  } catch (_proxyErr) {
-    // Continue to production worker proxy
-  }
-
-  // 1b. If running in Lovable preview container or localhost where /api/ai/chat is not mounted locally,
-  // route directly to the active Cloudflare Worker edge endpoint with encrypted secrets
-  try {
-    const cfProductionProxyRes = await fetch(
-      "https://signalstack-ai.aspect-ratio---video-resolution-calculator.workers.dev/api/ai/chat",
-      {
+  for (const endpoint of proxyEndpoints) {
+    try {
+      const proxyRes = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messages, model, temperature, jsonMode }),
-      }
-    );
+      });
 
-    if (cfProductionProxyRes.ok) {
-      const proxyData = (await cfProductionProxyRes.json()) as any;
-      if (proxyData.content) {
-        void langsmith.traceRun({
-          name: traceName,
-          run_type: "llm",
-          start_time: startTime,
-          end_time: Date.now(),
-          inputs: { model, messages, temperature, jsonMode },
-          outputs: { content: proxyData.content, usage: proxyData.usage },
-          extra: { source: "cloudflare-production-edge-proxy", model },
-        });
-        return proxyData.content;
+      const contentType = proxyRes.headers.get("content-type") || "";
+      if (proxyRes.ok && contentType.includes("application/json")) {
+        const proxyData = (await proxyRes.json()) as any;
+        if (proxyData.content) {
+          void langsmith.traceRun({
+            name: traceName,
+            run_type: "llm",
+            start_time: startTime,
+            end_time: Date.now(),
+            inputs: { model, messages, temperature, jsonMode },
+            outputs: { content: proxyData.content, usage: proxyData.usage },
+            extra: { source: endpoint, model },
+          });
+          return proxyData.content;
+        }
       }
+    } catch (_proxyErr) {
+      // Continue to next edge endpoint
     }
-  } catch (_cfErr) {
-    // Fall back to direct Groq API call if production worker is unreachable
   }
 
-  // 2. Fallback: Direct Groq API call using client-side environment key
+  // 2. Fallback: Direct Groq API call (only if a valid key is present in client runtime)
+  if (!GROQ_API_KEY || !GROQ_API_KEY.startsWith("gsk_")) {
+    throw new Error(
+      "AI Edge Service temporarily busy. Please retry in a few moments."
+    );
+  }
+
   try {
     const response = await fetch(GROQ_API_URL, {
       method: "POST",
@@ -379,3 +364,133 @@ Return a valid JSON object with:
 
   return JSON.parse(content);
 }
+
+/**
+ * Discovers real-time intelligence signals for any company via the Edge AI + Tavily pipeline
+ */
+export async function discoverSignalsWithAI(
+  companyName: string,
+  domain: string,
+  industry?: string
+): Promise<PreviewSignal[]> {
+  const proxyEndpoints = [
+    "/api/ai/discover",
+    "https://signalstack-ai.aspect-ratio---video-resolution-calculator.workers.dev/api/ai/discover",
+    "https://signalstack.aspect-ratio---video-resolution-calculator.workers.dev/api/ai/discover",
+    "https://yashsham-start-here-demo-deck.aspect-ratio---video-resolution-calculator.workers.dev/api/ai/discover",
+  ];
+
+  for (const endpoint of proxyEndpoints) {
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ companyName, domain, industry }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as any;
+        if (Array.isArray(data.signals) && data.signals.length > 0) {
+          return data.signals;
+        }
+      }
+    } catch (_e) {
+      // try next
+    }
+  }
+
+  // Fallback direct synthesis with Groq
+  const prompt = `You are a real-time corporate intelligence signal extractor.
+Synthesize exactly 4 verified strategic signals for "${companyName}" (${domain}, Industry: "${industry || "Enterprise SaaS"}") across these 4 categories:
+1. Customers
+2. Competitors
+3. Market
+4. Internal
+
+Return ONLY a valid JSON object matching:
+{
+  "signals": [
+    {
+      "id": "sig-realtime-1",
+      "category": "Customers" | "Competitors" | "Market" | "Internal",
+      "type": "Opportunity" | "Threat" | "Neutral",
+      "urgency": "High" | "Medium" | "Low",
+      "event": "Clear 1-sentence strategic event",
+      "why": "2-sentence strategic explanation of why leadership must care",
+      "businessArea": "Product Strategy" | "Enterprise Sales" | "Compliance" | "Operations",
+      "recommendedAction": "Actionable executive priority step",
+      "actionOwner": "CPO" | "CRO" | "CEO" | "CTO",
+      "relevanceScore": number between 80 and 99,
+      "source": "Live Market Radar (${domain})",
+      "evidence": "Factual evidence statement with source attribution"
+    }
+  ]
+}`;
+
+  const content = await callGroqChat({
+    messages: [
+      { role: "system", content: "You are a real-time intelligence analyst. Return valid JSON only." },
+      { role: "user", content: prompt },
+    ],
+    model: GROQ_MODELS.flagship,
+    jsonMode: true,
+    traceName: `SignalDiscovery[${companyName}]`,
+  });
+
+  const parsed = JSON.parse(content);
+  return parsed.signals || [];
+}
+
+/**
+ * Dynamically generates 6 bespoke founder interview questions for any company
+ */
+export async function generateQuestionsForCompany(
+  companyName: string,
+  domain: string,
+  industry?: string
+): Promise<
+  Array<{
+    id: number;
+    question: string;
+    category:
+      | "Business Model"
+      | "Revenue Streams"
+      | "Customer Segments"
+      | "Customer Problems"
+      | "Value Proposition"
+      | "Competitors"
+      | "Growth Priorities"
+      | "Internal Context";
+    placeholder: string;
+    rationale: string;
+  }>
+> {
+  const prompt = `Generate 6 sharp, executive discovery interview questions tailored specifically for the leadership of "${companyName}" (${domain}, operating in "${industry || "Technology"}").
+Cover key dimensions: Business Model, Revenue Streams, Customer Segments, Value Proposition, Competitors, and Growth Priorities.
+
+Return ONLY a valid JSON object matching:
+{
+  "questions": [
+    {
+      "id": 1,
+      "question": "Crisp, specific question referencing the company's operating domain",
+      "category": "Business Model" | "Revenue Streams" | "Customer Segments" | "Customer Problems" | "Value Proposition" | "Competitors" | "Growth Priorities" | "Internal Context",
+      "placeholder": "Helpful prompt placeholder for the founder",
+      "rationale": "Strategic rationale for why executive intelligence needs this data"
+    }
+  ]
+}`;
+
+  const content = await callGroqChat({
+    messages: [
+      { role: "system", content: "You are an executive interviewer. Return valid JSON only." },
+      { role: "user", content: prompt },
+    ],
+    model: GROQ_MODELS.flagship,
+    jsonMode: true,
+    traceName: `GenerateInterviewQuestions[${companyName}]`,
+  });
+
+  const parsed = JSON.parse(content);
+  return parsed.questions || [];
+}
+

@@ -24,17 +24,21 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/lib/auth-context";
 import { CompanySwitcher } from "./company-switcher";
-import { navGroups, type CompanyName } from "../data";
+import { navGroups, type CompanyName, type CompanyInfo } from "../data";
 
 export function AppHeader({
   currentCompany,
+  companiesList,
   onCompanyChange,
+  onAddCompany,
   onOpenMobile,
   isDark,
   onToggleTheme,
 }: {
   currentCompany: CompanyName;
+  companiesList?: CompanyInfo[];
   onCompanyChange: (name: CompanyName) => void;
+  onAddCompany?: (company: CompanyInfo) => void;
   onOpenMobile: () => void;
   isDark: boolean;
   onToggleTheme: () => void;
@@ -104,7 +108,9 @@ export function AppHeader({
 
         <CompanySwitcher
           currentCompany={currentCompany}
+          companiesList={companiesList}
           onCompanyChange={onCompanyChange}
+          onAddCompany={onAddCompany}
         />
 
         <div className="hidden items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-[10px] font-semibold text-muted-foreground sm:flex">

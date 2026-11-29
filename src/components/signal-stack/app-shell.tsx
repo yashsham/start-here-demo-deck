@@ -18,8 +18,11 @@ import { OperationsScreen } from "./screens/operations-screen";
 import { SettingsScreen } from "./screens/settings-screen";
 import {
   companies,
+  loadAllCompanies,
+  saveCustomCompany,
   previewSources,
   type CompanyName,
+  type CompanyInfo,
   type Section,
   type PreviewSource,
 } from "./data";
@@ -30,11 +33,30 @@ import { BrandLogo } from "./components/brand-logo";
 export function AppShell({ page }: { page: Section }) {
   const navigate = useNavigate();
   const { profile, isLoading } = useAuth();
-  const [company, setCompany] = useState<CompanyName>("EDXSO");
+  const [companiesList, setCompaniesList] = useState<CompanyInfo[]>(() => loadAllCompanies());
+  const [company, setCompany] = useState<CompanyName>(() => {
+    if (typeof window !== "undefined") {
+      const saved = window.localStorage.getItem("signal_stack_active_company");
+      if (saved) return saved;
+    }
+    return "EDXSO";
+  });
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isDark, setIsDark] = useState(false);
   const [sources, setSources] = useState<PreviewSource[]>(previewSources);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("signal_stack_active_company", company);
+    }
+  }, [company]);
+
+  const handleAddCompany = (newCompany: CompanyInfo) => {
+    saveCustomCompany(newCompany);
+    setCompaniesList(loadAllCompanies());
+    setCompany(newCompany.name);
+  };
 
   // Initialize theme from localStorage / system preference
   useEffect(() => {
@@ -51,7 +73,18 @@ export function AppShell({ page }: { page: Section }) {
     window.localStorage.setItem("signal-stack-theme", isDark ? "dark" : "light");
   }, [isDark]);
 
-  const currentCompanyInfo = companies.find((c) => c.name === company) ?? companies[0]!;
+  const currentCompanyInfo: CompanyInfo =
+    companiesList.find((c) => c.name.toLowerCase() === company.toLowerCase()) ??
+    companiesList[0] ??
+    {
+      name: company,
+      domain: `${company.toLowerCase().replace(/[^a-z0-9]/g, "")}.com`,
+      tagline: "Live Intelligence Target",
+      industry: "Enterprise Technology",
+      stage: "Active Target",
+      monogram: company.slice(0, 2).toUpperCase(),
+      hue: "brand" as const,
+    };
 
   const handleNavigate = (section: Section) => {
     void navigate({ to: "/workspace/$section", params: { section } });
@@ -147,7 +180,9 @@ export function AppShell({ page }: { page: Section }) {
         {/* Persistent Topbar */}
         <AppHeader
           currentCompany={company}
+          companiesList={companiesList}
           onCompanyChange={setCompany}
+          onAddCompany={handleAddCompany}
           onOpenMobile={() => setMobileOpen(true)}
           isDark={isDark}
           onToggleTheme={() => setIsDark((prev) => !prev)}
@@ -172,27 +207,35 @@ export function AppShell({ page }: { page: Section }) {
               {page === "setup" && (
                 <SetupScreen
                   company={company}
+                  onCompanyChange={setCompany}
+                  onAddCompany={handleAddCompany}
                   onNavigate={handleNavigate}
                 />
               )}
               {page === "research" && (
                 <ResearchScreen
                   company={company}
+                  companyInfo={currentCompanyInfo}
                 />
               )}
               {page === "interview" && (
                 <InterviewScreen
                   company={company}
+                  companyInfo={currentCompanyInfo}
                   onNavigate={handleNavigate}
                 />
               )}
               {page === "profile" && (
                 <ProfileScreen
                   company={company}
+                  companyInfo={currentCompanyInfo}
                 />
               )}
               {page === "signals" && (
-                <SignalsScreen />
+                <SignalsScreen
+                  company={company}
+                  companyInfo={currentCompanyInfo}
+                />
               )}
               {page === "sources" && (
                 <SourcesScreen
@@ -201,11 +244,15 @@ export function AppShell({ page }: { page: Section }) {
                 />
               )}
               {page === "feed" && (
-                <FeedScreen />
+                <FeedScreen
+                  company={company}
+                  companyInfo={currentCompanyInfo}
+                />
               )}
               {page === "brief" && (
                 <BriefScreen
                   company={company}
+                  companyInfo={currentCompanyInfo}
                 />
               )}
               {page === "automation" && (

@@ -5,39 +5,94 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { InterviewQuestionCard } from "../components/interview-question-card";
-import { questionsByCompany, type CompanyName, type Section } from "../data";
+import {
+  questionsByCompany,
+  CUSTOM_PILLARS_STORAGE_KEY,
+  type CompanyName,
+  type CompanyInfo,
+  type Section,
+} from "../data";
+import { generateQuestionsForCompany, calibrateProfileFromInterview } from "@/lib/groq";
 
 export function InterviewScreen({
   company,
+  companyInfo,
   onNavigate,
 }: {
   company: CompanyName;
+  companyInfo?: CompanyInfo;
   onNavigate: (section: Section) => void;
 }) {
-  const questions = questionsByCompany[company] || questionsByCompany.EDXSO;
+  const initialQuestions = (questionsByCompany as any)[company] || questionsByCompany["EDXSO"];
+  const [questions, setQuestions] = useState(initialQuestions);
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<Record<number, string>>({});
   const [skipped, setSkipped] = useState<number[]>([]);
   const [showProfileDrawer, setShowProfileDrawer] = useState(true);
+  const [isGeneratingQuestions, setIsGeneratingQuestions] = useState(false);
+  const [isCalibrating, setIsCalibrating] = useState(false);
 
-  // Reset when company changes
+  // Generate tailored questions if custom company
   useEffect(() => {
     setStep(0);
     setAnswers({});
     setSkipped([]);
+
+    if (!(questionsByCompany as any)[company]) {
+      void fetchTailoredQuestions();
+    } else {
+      setQuestions((questionsByCompany as any)[company]);
+    }
   }, [company]);
 
-  const handleNext = () => {
+  const fetchTailoredQuestions = async () => {
+    setIsGeneratingQuestions(true);
+    try {
+      const domain = companyInfo?.domain || `${company.toLowerCase()}.com`;
+      const industry = companyInfo?.industry || "Enterprise SaaS";
+      const customQuestions = await generateQuestionsForCompany(company, domain, industry);
+      if (Array.isArray(customQuestions) && customQuestions.length > 0) {
+        setQuestions(customQuestions);
+      }
+    } catch (_err) {
+      // Fallback to default questions
+      setQuestions(questionsByCompany["EDXSO"]);
+    } finally {
+      setIsGeneratingQuestions(false);
+    }
+  };
+
+  const handleNext = async () => {
     if (step < questions.length - 1) {
       setStep((prev) => prev + 1);
       toast.success("Answer recorded in preview profile", {
         description: `Progress: ${step + 2} of ${questions.length}`,
       });
     } else {
-      toast.success("Founder Discovery Interview Completed!", {
-        description: "Your answers are now calibrating the weekly executive brief layout.",
+      setIsCalibrating(true);
+      toast.info("Groq AI: Calibrating Intelligence Profile Pillars...", {
+        description: "Synthesizing strategic interview responses with openai/gpt-oss-120b.",
       });
-      onNavigate("profile");
+
+      try {
+        const calibrated = await calibrateProfileFromInterview(company, answers);
+        if (Array.isArray(calibrated) && calibrated.length > 0 && typeof window !== "undefined") {
+          window.localStorage.setItem(
+            `${CUSTOM_PILLARS_STORAGE_KEY}_${company}`,
+            JSON.stringify(calibrated)
+          );
+        }
+        toast.success("Founder Discovery Interview Completed & Profile Calibrated!", {
+          description: "All 8 strategic pillars updated with your real-time responses.",
+        });
+      } catch (err: any) {
+        toast.success("Founder Discovery Interview Completed!", {
+          description: "Answers recorded for profile synthesis.",
+        });
+      } finally {
+        setIsCalibrating(false);
+        onNavigate("profile");
+      }
     }
   };
 

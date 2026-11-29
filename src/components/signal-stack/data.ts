@@ -29,16 +29,81 @@ export const navGroups = [
 ] as const;
 
 export type Section = (typeof navGroups)[number]["items"][number]["id"];
-export type CompanyName = "EDXSO" | "MeetUniversity" | "HealthPlix Technologies" | "Pine Labs" | "Northstar Health";
+export type CompanyName = string;
 
 export interface CompanyInfo {
-  name: CompanyName;
+  name: string;
   domain: string;
   tagline: string;
   industry: string;
   stage: string;
   monogram: string;
   hue: "brand" | "cyan" | "success";
+  isCustom?: boolean;
+}
+
+export const CUSTOM_COMPANIES_STORAGE_KEY = "signal_stack_custom_companies";
+export const CUSTOM_DOSSIERS_STORAGE_KEY = "signal_stack_custom_dossiers";
+export const CUSTOM_SIGNALS_STORAGE_KEY = "signal_stack_custom_signals";
+export const CUSTOM_PILLARS_STORAGE_KEY = "signal_stack_custom_pillars";
+
+export function loadAllCompanies(): CompanyInfo[] {
+  if (typeof window === "undefined") return companies;
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_COMPANIES_STORAGE_KEY);
+    if (!raw) return companies;
+    const custom = JSON.parse(raw) as CompanyInfo[];
+    const names = new Set(companies.map((c) => c.name.toLowerCase()));
+    const merged = [...companies];
+    for (const item of custom) {
+      if (!names.has(item.name.toLowerCase())) {
+        merged.push(item);
+        names.add(item.name.toLowerCase());
+      }
+    }
+    return merged;
+  } catch {
+    return companies;
+  }
+}
+
+export function saveCustomCompany(company: CompanyInfo) {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_COMPANIES_STORAGE_KEY);
+    const list: CompanyInfo[] = raw ? JSON.parse(raw) : [];
+    const filtered = list.filter((c) => c.name.toLowerCase() !== company.name.toLowerCase());
+    filtered.push({ ...company, isCustom: true });
+    window.localStorage.setItem(CUSTOM_COMPANIES_STORAGE_KEY, JSON.stringify(filtered));
+  } catch (e) {
+    console.warn("Failed to persist custom company:", e);
+  }
+}
+
+export function getDossierForCompany(company: string): ResearchDossier | null {
+  if ((researchDossiers as any)[company]) return (researchDossiers as any)[company];
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_DOSSIERS_STORAGE_KEY);
+    if (!raw) return null;
+    const store = JSON.parse(raw) as Record<string, ResearchDossier>;
+    return store[company] || null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveDossierForCompany(company: string, dossier: ResearchDossier) {
+  (researchDossiers as any)[company] = dossier;
+  if (typeof window === "undefined") return;
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_DOSSIERS_STORAGE_KEY);
+    const store: Record<string, ResearchDossier> = raw ? JSON.parse(raw) : {};
+    store[company] = dossier;
+    window.localStorage.setItem(CUSTOM_DOSSIERS_STORAGE_KEY, JSON.stringify(store));
+  } catch (e) {
+    console.warn("Failed to persist dossier:", e);
+  }
 }
 
 export const companies: CompanyInfo[] = [

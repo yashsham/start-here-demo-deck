@@ -66,3 +66,167 @@ aiRoutes.post("/chat", zValidator("json", chatSchema), async (c) => {
     return c.json({ error: err.message || "Failed to reach Groq API" }, 500);
   }
 });
+
+const searchSchema = z.object({
+  query: z.string().min(1),
+  maxResults: z.number().optional().default(5),
+  searchDepth: z.enum(["basic", "advanced"]).optional().default("basic"),
+});
+
+aiRoutes.post("/search", zValidator("json", searchSchema), async (c) => {
+  const { query, maxResults, searchDepth } = c.req.valid("json");
+  const tavilyKey =
+    c.env?.TAVILY_API_KEY ||
+    (c.env as any)?.["VITE_TAVILY_API_KEY"] ||
+    (globalThis as any)?.__env__?.["TAVILY_API_KEY"] ||
+    (globalThis as any)?.__env__?.["VITE_TAVILY_API_KEY"] ||
+    (typeof process !== "undefined" && process.env ? process.env["TAVILY_API_KEY"] : undefined);
+
+  if (!tavilyKey) {
+    return c.json(
+      { error: "TAVILY_API_KEY is not configured on Cloudflare Worker." },
+      500
+    );
+  }
+
+  try {
+    const response = await fetch("https://api.tavily.com/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        api_key: tavilyKey,
+        query,
+        max_results: maxResults,
+        search_depth: searchDepth,
+      }),
+    });
+
+    if (!response.ok) {
+      const errText = await response.text();
+      return c.json(
+        { error: `Tavily API Error (${response.status}): ${errText}` },
+        response.status as any
+      );
+    }
+
+    const data = (await response.json()) as any;
+    return c.json(data);
+  } catch (err: any) {
+    return c.json({ error: err.message || "Failed to execute Tavily search" }, 500);
+  }
+});
+
+const discoverSchema = z.object({
+  companyName: z.string().min(1),
+  domain: z.string().min(1),
+  industry: z.string().optional(),
+});
+
+aiRoutes.post("/discover", zValidator("json", discoverSchema), async (c) => {
+  const { companyName, domain, industry } = c.req.valid("json");
+  const tavilyKey =
+    c.env?.TAVILY_API_KEY ||
+    (c.env as any)?.["VITE_TAVILY_API_KEY"] ||
+    (globalThis as any)?.__env__?.["TAVILY_API_KEY"] ||
+    (globalThis as any)?.__env__?.["VITE_TAVILY_API_KEY"] ||
+    (typeof process !== "undefined" && process.env ? process.env["TAVILY_API_KEY"] : undefined);
+
+  const groqKey =
+    c.env?.GROQ_API_KEY ||
+    (c.env as any)?.["VITE_GROQ_API_KEY"] ||
+    (globalThis as any)?.__env__?.["GROQ_API_KEY"] ||
+    (globalThis as any)?.__env__?.["VITE_GROQ_API_KEY"] ||
+    (typeof process !== "undefined" && process.env ? process.env["GROQ_API_KEY"] : undefined);
+
+  let searchContext = "";
+  if (tavilyKey) {
+    try {
+      const query = `${companyName} ${domain} news competitor product launch`;
+      const sRes = await fetch("https://api.tavily.com/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          api_key: tavilyKey,
+          query,
+          max_results: 5,
+        }),
+      });
+      if (sRes.ok) {
+        const sData = (await sRes.json()) as any;
+        if (Array.isArray(sData.results)) {
+          searchContext = sData.results
+            .map((r: any) => `Title: ${r.title}\nURL: ${r.url}\nContent: ${r.content}`)
+            .join("\n\n");
+        }
+      }
+    } catch (_tavErr) {
+      // Proceed with LLM knowledge
+    }
+  }
+
+  if (!groqKey) {
+    return c.json({ error: "GROQ_API_KEY is not configured on Cloudflare Worker." }, 500);
+  }
+
+  try {
+    const prompt = `You are a real-time corporate intelligence signal extractor.
+Analyze this live research context for "${companyName}" (${domain}, Industry: "${industry || "Technology"}"):
+${searchContext ? searchContext : `Company: ${companyName}, Website: ${domain}`}
+
+Synthesize exactly 4 verified strategic signals across these 4 categories:
+1. Customers (Opportunity or Threat, Urgency: High or Medium)
+2. Competitors (Opportunity or Threat, Urgency: High or Medium)
+3. Market (Opportunity or Threat, Urgency: High or Medium)
+4. Internal (Opportunity or Threat, Urgency: High or Medium)
+
+Return ONLY a valid JSON object matching this schema:
+{
+  "signals": [
+    {
+      "id": "sig-realtime-1",
+      "category": "Customers" | "Competitors" | "Market" | "Internal",
+      "type": "Opportunity" | "Threat" | "Neutral",
+      "urgency": "High" | "Medium" | "Low",
+      "event": "Clear, concise 1-sentence strategic event",
+      "why": "2-sentence strategic explanation of why leadership must care",
+      "businessArea": "Product Strategy" | "Enterprise Sales" | "Compliance" | "Operations",
+      "recommendedAction": "Actionable executive priority step",
+      "actionOwner": "CPO" | "CRO" | "CEO" | "CTO" | "Head of Growth",
+      "relevanceScore": number between 80 and 99,
+      "source": "Verified Live Source (e.g. Press Release, Financial Filing, Industry News)",
+      "evidence": "Verifiable factual evidence excerpt with source attribution"
+    }
+  ]
+}`;
+
+    const gRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${groqKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "openai/gpt-oss-120b",
+        messages: [
+          { role: "system", content: "You are a senior equity intelligence engine. Output valid JSON only." },
+          { role: "user", content: prompt },
+        ],
+        temperature: 0.2,
+        response_format: { type: "json_object" },
+      }),
+    });
+
+    if (!gRes.ok) {
+      const errText = await gRes.text();
+      return c.json({ error: `Groq error: ${errText}` }, gRes.status as any);
+    }
+
+    const gData = (await gRes.json()) as any;
+    const content = gData.choices?.[0]?.message?.content ?? "";
+    const parsed = JSON.parse(content);
+    return c.json({ success: true, signals: parsed.signals || [] });
+  } catch (err: any) {
+    return c.json({ error: err.message || "Failed to discover signals" }, 500);
+  }
+});
+

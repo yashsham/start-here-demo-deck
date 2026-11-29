@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   BookOpen,
   Printer,
@@ -25,16 +25,67 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { BriefSection } from "../components/brief-section";
-import { briefSections, mondayBriefSample, previewSignals, type CompanyName } from "../data";
+import {
+  briefSections,
+  mondayBriefSample,
+  previewSignals,
+  CUSTOM_SIGNALS_STORAGE_KEY,
+  type CompanyName,
+  type CompanyInfo,
+  type BriefContent,
+  type PreviewSignal,
+} from "../data";
 import { generateMondayBriefWithAI } from "@/lib/groq";
 
-export function BriefScreen({ company }: { company: CompanyName }) {
+export function BriefScreen({
+  company,
+  companyInfo,
+}: {
+  company: CompanyName;
+  companyInfo?: CompanyInfo;
+}) {
   const [activeSection, setActiveSection] = useState(0);
   const [emailModalOpen, setEmailModalOpen] = useState(false);
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
-  const [recipientEmail, setRecipientEmail] = useState("exec-team@edxso.com");
-  const [briefSectionsList, setBriefSectionsList] = useState(mondayBriefSample);
+  const [recipientEmail, setRecipientEmail] = useState(`exec-team@${companyInfo?.domain || "company.com"}`);
+
+  const [briefSectionsList, setBriefSectionsList] = useState<BriefContent[]>(() => {
+    if (typeof window !== "undefined") {
+      const stored = window.localStorage.getItem(`signal_stack_custom_brief_${company}`);
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        } catch {}
+      }
+    }
+    return mondayBriefSample;
+  });
+
   const [isGenerating, setIsGenerating] = useState(false);
+
+  useEffect(() => {
+    setRecipientEmail(`exec-team@${companyInfo?.domain || "company.com"}`);
+    if (typeof window !== "undefined") {
+      const stored = window.localStorage.getItem(`signal_stack_custom_brief_${company}`);
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setBriefSectionsList(parsed);
+            return;
+          }
+        } catch {}
+      }
+    }
+
+    if (company.toLowerCase() !== "edxso") {
+      // Trigger live AI generation for newly added custom companies!
+      void handleRegenerateWithGroq();
+    } else {
+      setBriefSectionsList(mondayBriefSample);
+    }
+  }, [company]);
 
   const handlePrint = () => {
     window.print();
@@ -43,15 +94,32 @@ export function BriefScreen({ company }: { company: CompanyName }) {
   const handleRegenerateWithGroq = async () => {
     if (isGenerating) return;
     setIsGenerating(true);
-    toast.info("Groq AI: Synthesizing Monday Morning Brief…", {
+    toast.info(`Groq AI: Synthesizing Monday Morning Brief for ${company}…`, {
       description: "Analyzing verified signals with openai/gpt-oss-120b reasoning model.",
     });
 
     try {
-      const generated = await generateMondayBriefWithAI(company, previewSignals);
+      let activeSignals: PreviewSignal[] = previewSignals;
+      if (typeof window !== "undefined") {
+        const stored = window.localStorage.getItem(`${CUSTOM_SIGNALS_STORAGE_KEY}_${company}`);
+        if (stored) {
+          try {
+            const parsed = JSON.parse(stored);
+            if (Array.isArray(parsed) && parsed.length > 0) activeSignals = parsed;
+          } catch {}
+        }
+      }
+
+      const generated = await generateMondayBriefWithAI(company, activeSignals);
       if (Array.isArray(generated) && generated.length > 0) {
         setBriefSectionsList(generated);
-        toast.success("Groq AI Brief Synthesis Complete!", {
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem(
+            `signal_stack_custom_brief_${company}`,
+            JSON.stringify(generated)
+          );
+        }
+        toast.success(`Groq AI Brief Synthesis Complete for ${company}!`, {
           description: "All 10 sections calibrated with fresh recommendations and owners.",
         });
       }

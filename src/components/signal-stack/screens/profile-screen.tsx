@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Layers,
   Target,
@@ -13,6 +13,7 @@ import {
   Edit3,
   Check,
   ChevronRight,
+  Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -28,7 +29,12 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useAuth } from "@/lib/auth-context";
-import type { CompanyName } from "../data";
+import {
+  CUSTOM_PILLARS_STORAGE_KEY,
+  type CompanyName,
+  type CompanyInfo,
+} from "../data";
+import { callGroqChat, GROQ_MODELS } from "@/lib/groq";
 
 interface ProfilePillar {
   id: string;
@@ -40,88 +46,208 @@ interface ProfilePillar {
   lastUpdated: string;
 }
 
-export function ProfileScreen({ company }: { company: CompanyName }) {
+const defaultPillars: ProfilePillar[] = [
+  {
+    id: "business-model",
+    label: "Business Model",
+    icon: Target,
+    summary: "High-touch institutional retainer & modular licensing",
+    details: "Combines multi-year strategic advisory agreements with modular per-seat or platform access fees.",
+    category: "Monetization",
+    lastUpdated: "Nov 15, 2026",
+  },
+  {
+    id: "revenue-streams",
+    label: "Revenue Streams",
+    icon: DollarSign,
+    summary: "Core Platform Retainers (55%), Advisory Audits (25%), Expansion Modules (20%)",
+    details: "Contract sizes scale from seed deployments to enterprise tier with average multi-year contract duration.",
+    category: "Monetization",
+    lastUpdated: "Nov 14, 2026",
+  },
+  {
+    id: "customer-segments",
+    label: "Customer Segments",
+    icon: Building2,
+    summary: "Tier-1 & Tier-2 Strategic Accounts and Growth Scaleups",
+    details: "Primary focus on enterprise organizations seeking operational automation, regulatory compliance, and defensibility.",
+    category: "Customers",
+    lastUpdated: "Nov 12, 2026",
+  },
+  {
+    id: "customer-problems",
+    label: "Customer Problems & Friction",
+    icon: AlertCircle,
+    summary: "Unstructured workflows, slow market response times, and compliance risks",
+    details: "Leadership lacks high-fidelity verifiable intelligence radar across competitors, market, and customer signals.",
+    category: "Customers",
+    lastUpdated: "Nov 10, 2026",
+  },
+  {
+    id: "value-prop",
+    label: "Value Proposition",
+    icon: Sparkles,
+    summary: "Verifiable intelligence pipeline with automated synthesis and citation trails",
+    details: "Transforms ambiguous market chatter into decision-ready executive briefings with deterministic confidence scoring.",
+    category: "Strategy",
+    lastUpdated: "Nov 08, 2026",
+  },
+  {
+    id: "competitors",
+    label: "Competitors & Substitutes",
+    icon: Users,
+    summary: "Legacy management consultancies, manual analyst research, and generic LLM wrappers",
+    details: "Competitors lack real-time polite multi-source web crawlers, SimHash deduplication, and verified source grounding.",
+    category: "Strategy",
+    lastUpdated: "Nov 07, 2026",
+  },
+  {
+    id: "growth-priorities",
+    label: "Growth Priorities (12 Months)",
+    icon: TrendingUp,
+    summary: "Scale enterprise customer footprint and expand automated citation indexing",
+    details: "Deploy autonomous weekly briefings to 100+ enterprise CXO accounts across regulated verticals.",
+    category: "Strategy",
+    lastUpdated: "Nov 05, 2026",
+  },
+  {
+    id: "internal-context",
+    label: "Internal Context & Governance",
+    icon: LockKeyhole,
+    summary: "Confidential executive distribution under strict PostgreSQL Row Level Security",
+    details: "Operates with encrypted Cloudflare secrets and verifiable audit logging to meet enterprise compliance standards.",
+    category: "Governance",
+    lastUpdated: "Nov 01, 2026",
+  },
+];
+
+export function ProfileScreen({
+  company,
+  companyInfo,
+}: {
+  company: CompanyName;
+  companyInfo?: CompanyInfo;
+}) {
   const { profile } = useAuth();
   const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [selectedPillar, setSelectedPillar] = useState<ProfilePillar | null>(null);
   const [editedSummary, setEditedSummary] = useState("");
   const [editedDetails, setEditedDetails] = useState("");
+  const [isCalibrating, setIsCalibrating] = useState(false);
 
-  const [pillars, setPillars] = useState<ProfilePillar[]>([
+  const [pillars, setPillars] = useState<ProfilePillar[]>(() => {
+    if (typeof window !== "undefined") {
+      const stored = window.localStorage.getItem(`${CUSTOM_PILLARS_STORAGE_KEY}_${company}`);
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            return defaultPillars.map((dp, i) => ({
+              ...dp,
+              summary: parsed[i]?.summary || dp.summary,
+              details: parsed[i]?.details || dp.details,
+              category: parsed[i]?.category || dp.category,
+              label: parsed[i]?.label || dp.label,
+              lastUpdated: "Calibrated live",
+            }));
+          }
+        } catch {}
+      }
+    }
+    return defaultPillars;
+  });
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const stored = window.localStorage.getItem(`${CUSTOM_PILLARS_STORAGE_KEY}_${company}`);
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setPillars(
+              defaultPillars.map((dp, i) => ({
+                ...dp,
+                summary: parsed[i]?.summary || dp.summary,
+                details: parsed[i]?.details || dp.details,
+                category: parsed[i]?.category || dp.category,
+                label: parsed[i]?.label || dp.label,
+                lastUpdated: "Calibrated live",
+              }))
+            );
+            return;
+          }
+        } catch {}
+      }
+    }
+    setPillars(defaultPillars);
+  }, [company]);
+
+  const handleRecalibrateWithAI = async () => {
+    if (isCalibrating) return;
+    setIsCalibrating(true);
+    toast.info(`Groq AI: Recalibrating 8 Intelligence Profile Pillars for ${company}...`, {
+      description: "Synthesizing corporate pillars with openai/gpt-oss-120b reasoning model.",
+    });
+
+    const domain = companyInfo?.domain || `${company.toLowerCase()}.com`;
+    const industry = companyInfo?.industry || "Enterprise Technology";
+
+    const prompt = `Synthesize the 8 canonical Intelligence Profile pillars for "${company}" (${domain}, operating in "${industry}").
+Return ONLY a valid JSON object with a "pillars" array of exactly 8 items matching this schema:
+{
+  "pillars": [
     {
-      id: "business-model",
-      label: "Business Model",
-      icon: Target,
-      summary: "High-touch institutional retainer & EduCore licensing",
-      details: "Combines multi-year strategic advisory agreements for school chains with modular per-student platform access fees.",
-      category: "Monetization",
-      lastUpdated: "Nov 15, 2026",
-    },
-    {
-      id: "revenue-streams",
-      label: "Revenue Streams",
-      icon: DollarSign,
-      summary: "Retainers (55%), EduCore Audits (25%), Leadership Cohorts (20%)",
-      details: "Contract sizes range from ₹18L to ₹65L annually with average contract duration of 24 months.",
-      category: "Monetization",
-      lastUpdated: "Nov 14, 2026",
-    },
-    {
-      id: "customer-segments",
-      label: "Customer Segments",
-      icon: Building2,
-      summary: "Tier-1 & Tier-2 K-12 Private Schools and Multi-Campus Trusts",
-      details: "Primary focus on CBSE, ICSE, and IB institutions with enrollment between 800 and 3,500 students.",
-      category: "Customers",
-      lastUpdated: "Nov 12, 2026",
-    },
-    {
-      id: "customer-problems",
-      label: "Customer Problems & Friction",
-      icon: AlertCircle,
-      summary: "High teacher turnover, execution deficit, and compliance anxiety",
-      details: "School leaders possess clear intent but lack dedicated pedagogical bandwidth to implement NEP 2020 experiential mandates.",
-      category: "Customers",
-      lastUpdated: "Nov 16, 2026",
-    },
-    {
-      id: "value-prop",
-      label: "Value Proposition",
-      icon: Sparkles,
-      summary: "Embedded Hallway Implementation with Measurable Board Score Lift",
-      details: "We don't provide slide decks; our senior mentors embed in school halls to coach department heads and stabilize faculty.",
-      category: "Strategy",
-      lastUpdated: "Nov 10, 2026",
-    },
-    {
-      id: "competitors",
-      label: "Competitors & Substitutes",
-      icon: Users,
-      summary: "Status-quo inaction, boutique academic agencies, and cheap AI grading tools",
-      details: "Commoditized software vendors lack pedagogical depth; legacy consultancies lack implementation stamina.",
-      category: "Strategy",
-      lastUpdated: "Nov 15, 2026",
-    },
-    {
-      id: "growth-priorities",
-      label: "Growth Priorities (12 Months)",
-      icon: TrendingUp,
-      summary: "Expand footprint to 150 partner institutions across 4 regional clusters",
-      details: "Launch the EduCore Turnkey Lab bundle and formalize the Trustee Peer Advisory Circle.",
-      category: "Strategy",
-      lastUpdated: "Nov 14, 2026",
-    },
-    {
-      id: "internal-context",
-      label: "Internal Context & Governance",
-      icon: LockKeyhole,
-      summary: "Proprietary 360° diagnostic rubric and confidential pilot pricing",
-      details: "Consulting margin targets set at 48% gross; diagnostic onboarding SLA capped at 14 business days.",
-      category: "Governance",
-      lastUpdated: "Nov 11, 2026",
-    },
-  ]);
+      "id": "business-model" | "revenue-streams" | "customer-segments" | "customer-problems" | "value-prop" | "competitors" | "growth-priorities" | "internal-context",
+      "label": "Business Model" | "Revenue Streams" | "Customer Segments" | "Customer Problems & Friction" | "Value Proposition" | "Competitors & Substitutes" | "Growth Priorities (12 Months)" | "Internal Context & Governance",
+      "summary": "Crisp 1-sentence executive summary headline",
+      "details": "Detailed strategic context for this pillar",
+      "category": "Monetization" | "Customers" | "Strategy" | "Governance"
+    }
+  ]
+}`;
+
+    try {
+      const content = await callGroqChat({
+        messages: [
+          { role: "system", content: "You are an enterprise corporate strategy architect. Return valid JSON only." },
+          { role: "user", content: prompt },
+        ],
+        model: GROQ_MODELS.flagship,
+        jsonMode: true,
+        traceName: `ProfilePillarCalibration[${company}]`,
+      });
+
+      const parsed = JSON.parse(content);
+      if (Array.isArray(parsed.pillars) && parsed.pillars.length > 0) {
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem(
+            `${CUSTOM_PILLARS_STORAGE_KEY}_${company}`,
+            JSON.stringify(parsed.pillars)
+          );
+        }
+        setPillars(
+          defaultPillars.map((dp, i) => ({
+            ...dp,
+            summary: parsed.pillars[i]?.summary || dp.summary,
+            details: parsed.pillars[i]?.details || dp.details,
+            category: parsed.pillars[i]?.category || dp.category,
+            label: parsed.pillars[i]?.label || dp.label,
+            lastUpdated: "Just calibrated",
+          }))
+        );
+        toast.success(`8 Intelligence Profile Pillars Calibrated for ${company}!`, {
+          description: "All strategic dimensions updated with live Groq AI analysis.",
+        });
+      }
+    } catch (err: any) {
+      toast.error("Calibration encountered an issue", {
+        description: err.message || "Maintaining existing pillar profile.",
+      });
+    } finally {
+      setIsCalibrating(false);
+    }
+  };
 
   const handleEditClick = (pillar: ProfilePillar) => {
     setSelectedPillar(pillar);
@@ -181,7 +307,27 @@ export function ProfileScreen({ company }: { company: CompanyName }) {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleRecalibrateWithAI}
+            disabled={isCalibrating}
+            className="h-8 gap-1.5 text-xs font-semibold"
+          >
+            {isCalibrating ? (
+              <>
+                <Loader2 className="size-3.5 animate-spin text-brand" />
+                <span>Calibrating...</span>
+              </>
+            ) : (
+              <>
+                <Sparkles className="size-3.5 text-brand" />
+                <span>Recalibrate with Groq AI</span>
+              </>
+            )}
+          </Button>
+
           <Button
             variant="outline"
             size="sm"
