@@ -10,6 +10,9 @@ import {
   ArrowRight,
   ShieldCheck,
   Zap,
+  TrendingUp,
+  AlertTriangle,
+  Radio,
   LogOut,
   User as UserIcon,
   LogIn,
@@ -24,7 +27,14 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/lib/auth-context";
 import { CompanySwitcher } from "./company-switcher";
-import { navGroups, type CompanyName, type CompanyInfo } from "../data";
+import {
+  navGroups,
+  CUSTOM_SIGNALS_STORAGE_KEY,
+  previewSignals,
+  type CompanyName,
+  type CompanyInfo,
+  type PreviewSignal,
+} from "../data";
 
 export function AppHeader({
   currentCompany,
@@ -72,6 +82,90 @@ export function AppHeader({
     const query = search.toLowerCase();
     return allRoutes.filter((item) => item.label.toLowerCase().includes(query));
   }, [search, allRoutes]);
+
+  const matchedSignals = useMemo(() => {
+    if (!search.trim() || search.trim().length < 2) return [];
+    let signals: PreviewSignal[] = [];
+    if (typeof window !== "undefined") {
+      const stored = window.localStorage.getItem(`${CUSTOM_SIGNALS_STORAGE_KEY}_${currentCompany}`);
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed) && parsed.length > 0) signals = parsed;
+        } catch {}
+      }
+    }
+    if (signals.length === 0 && currentCompany.toLowerCase() === "edxso") {
+      signals = previewSignals;
+    }
+    const q = search.toLowerCase();
+    return signals
+      .filter(
+        (s) =>
+          s.event.toLowerCase().includes(q) ||
+          s.why.toLowerCase().includes(q) ||
+          s.businessArea.toLowerCase().includes(q) ||
+          s.category.toLowerCase().includes(q)
+      )
+      .slice(0, 3);
+  }, [search, currentCompany]);
+
+  // Dynamic notifications for the active target company
+  const notifications = useMemo(() => {
+    let signals: PreviewSignal[] = [];
+    if (typeof window !== "undefined") {
+      const stored = window.localStorage.getItem(`${CUSTOM_SIGNALS_STORAGE_KEY}_${currentCompany}`);
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed) && parsed.length > 0) signals = parsed;
+        } catch {}
+      }
+    }
+    if (signals.length === 0 && currentCompany.toLowerCase() === "edxso") {
+      signals = previewSignals;
+    }
+
+    if (signals.length > 0) {
+      return signals.slice(0, 4).map((sig, idx) => ({
+        id: sig.id || `notif-${idx}`,
+        title: sig.event,
+        description: sig.why || sig.evidence,
+        timestamp: sig.pubDate || "Just verified",
+        type: sig.type,
+        category: sig.category,
+        urgency: sig.urgency,
+      }));
+    }
+
+    return [
+      {
+        id: `radar-${currentCompany}`,
+        title: `${currentCompany} Intelligence Radar Active`,
+        description: `Autonomous web crawlers and Groq reasoning engine actively indexing verified market shifts for ${currentCompany}.`,
+        timestamp: "Live telemetry active",
+        type: "Opportunity" as const,
+        category: "Market" as const,
+        urgency: "High" as const,
+      },
+    ];
+  }, [currentCompany]);
+
+  const [unreadIds, setUnreadIds] = useState<string[]>([]);
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+
+  useEffect(() => {
+    setUnreadIds(notifications.map((n) => n.id));
+  }, [notifications]);
+
+  const handleMarkAllRead = () => {
+    setUnreadIds([]);
+  };
+
+  const handleNotificationClick = () => {
+    setIsNotificationsOpen(false);
+    void navigate({ to: "/workspace/$section", params: { section: "feed" } });
+  };
 
   // Global Cmd+K keyboard shortcut
   useEffect(() => {
@@ -142,7 +236,7 @@ export function AppHeader({
               <div className="border-b border-border px-3 py-1.5 text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
                 Matching Workspace Screens
               </div>
-              <div className="max-h-[260px] overflow-y-auto p-1">
+              <div className="max-h-[160px] overflow-y-auto p-1">
                 {matchedRoutes.length > 0 ? (
                   matchedRoutes.map((item) => (
                     <button
@@ -156,46 +250,141 @@ export function AppHeader({
                     </button>
                   ))
                 ) : (
-                  <div className="px-3 py-4 text-center text-xs text-muted-foreground">
+                  <div className="px-3 py-2 text-center text-xs text-muted-foreground">
                     No matching pages found
                   </div>
                 )}
               </div>
+
+              {matchedSignals.length > 0 && (
+                <>
+                  <div className="border-t border-b border-border px-3 py-1.5 text-[9px] font-bold uppercase tracking-wider text-muted-foreground bg-secondary/30">
+                    Live Signals · {currentCompany}
+                  </div>
+                  <div className="max-h-[180px] overflow-y-auto p-1">
+                    {matchedSignals.map((sig) => (
+                      <button
+                        key={sig.id}
+                        type="button"
+                        onClick={() => {
+                          setSearch("");
+                          setIsSearchOpen(false);
+                          void navigate({ to: "/workspace/$section", params: { section: "feed" } });
+                        }}
+                        className="flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-3 py-2 text-left text-xs text-foreground hover:bg-accent"
+                      >
+                        <span className="font-semibold line-clamp-1">{sig.event}</span>
+                        <span className="text-[10px] text-muted-foreground line-clamp-1">{sig.why}</span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>
 
-        {/* Notifications Popover */}
-        <Popover>
+        {/* Dynamic Notifications Popover */}
+        <Popover open={isNotificationsOpen} onOpenChange={setIsNotificationsOpen}>
           <PopoverTrigger asChild>
             <Button
               variant="ghost"
               size="icon"
-              className="relative size-8 text-muted-foreground hover:text-foreground"
+              className="relative size-8 text-muted-foreground hover:text-foreground cursor-pointer"
               aria-label="View notifications"
             >
               <Bell className="size-4" />
-              <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-warning ring-2 ring-background" />
+              {unreadIds.length > 0 && (
+                <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-warning ring-2 ring-background animate-pulse" />
+              )}
             </Button>
           </PopoverTrigger>
-          <PopoverContent align="end" className="w-[320px] p-4 shadow-xl">
-            <div className="flex items-center justify-between border-b border-border pb-2.5">
-              <span className="text-xs font-bold text-foreground">Workspace Notifications</span>
-              <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[9px] font-bold text-brand">
-                1 New
-              </span>
-            </div>
-            <div className="mt-3 space-y-2.5">
-              <div className="rounded-lg border border-border/80 bg-secondary/30 p-2.5 text-xs">
-                <div className="flex items-center gap-1.5 font-semibold text-foreground">
-                  <Zap className="size-3 text-brand" />
-                  CBSE 2027 Directive Flagged
-                </div>
-                <p className="mt-1 text-[11px] text-muted-foreground leading-relaxed">
-                  Experiential learning mandate extracted from Central Board gazette. Added to Monday Brief candidate list.
-                </p>
-                <span className="mt-1.5 block text-[9px] text-muted-foreground">Today at 04:30 AM</span>
+          <PopoverContent align="end" className="w-[340px] sm:w-[380px] p-0 shadow-2xl border border-border">
+            <div className="flex items-center justify-between border-b border-border/80 px-4 py-3 bg-secondary/30">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-bold text-foreground">Workspace Notifications</span>
+                <span className="text-[10px] text-muted-foreground font-mono">({currentCompany})</span>
               </div>
+              <div className="flex items-center gap-2">
+                {unreadIds.length > 0 ? (
+                  <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[10px] font-bold text-brand">
+                    {unreadIds.length} New
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-muted-foreground">All read</span>
+                )}
+                {unreadIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleMarkAllRead}
+                    className="text-[10px] text-muted-foreground hover:text-brand transition-colors cursor-pointer"
+                  >
+                    Mark read
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="max-h-[360px] overflow-y-auto divide-y divide-border/60 p-2 space-y-1.5">
+              {notifications.map((item) => {
+                const isUnread = unreadIds.includes(item.id);
+                return (
+                  <div
+                    key={item.id}
+                    onClick={handleNotificationClick}
+                    className={`rounded-lg border p-2.5 text-xs cursor-pointer transition-all hover:bg-secondary/50 ${
+                      isUnread
+                        ? "border-brand/30 bg-brand-soft/20 shadow-xs"
+                        : "border-border/60 bg-card/60 opacity-80"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-1.5 font-semibold text-foreground leading-snug">
+                        {item.type === "Opportunity" ? (
+                          <TrendingUp className="size-3.5 shrink-0 text-success" />
+                        ) : item.type === "Threat" ? (
+                          <AlertTriangle className="size-3.5 shrink-0 text-danger" />
+                        ) : (
+                          <Zap className="size-3.5 shrink-0 text-brand" />
+                        )}
+                        <span className="line-clamp-1">{item.title}</span>
+                      </div>
+                      <Badge
+                        variant="outline"
+                        className={`text-[9px] shrink-0 font-medium px-1.5 py-0 ${
+                          item.urgency === "High"
+                            ? "border-danger/30 text-danger"
+                            : "border-border text-muted-foreground"
+                        }`}
+                      >
+                        {item.urgency}
+                      </Badge>
+                    </div>
+
+                    <p className="mt-1 text-[11px] text-muted-foreground leading-relaxed line-clamp-2">
+                      {item.description}
+                    </p>
+
+                    <div className="mt-2 flex items-center justify-between text-[10px] text-muted-foreground">
+                      <span className="font-mono">{item.timestamp}</span>
+                      <span className="font-medium text-brand hover:underline flex items-center gap-0.5">
+                        View Signal <ArrowRight className="size-2.5" />
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="border-t border-border/80 p-2.5 bg-secondary/20 text-center">
+              <button
+                type="button"
+                onClick={handleNotificationClick}
+                className="text-[11px] font-semibold text-brand hover:underline inline-flex items-center gap-1 cursor-pointer"
+              >
+                <span>View Full Intelligence Feed for {currentCompany}</span>
+                <ArrowRight className="size-3" />
+              </button>
             </div>
           </PopoverContent>
         </Popover>
