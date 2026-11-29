@@ -32,7 +32,7 @@ export async function callGroqChat({
 }: CallGroqOptions): Promise<string> {
   const startTime = Date.now();
 
-  // 1. Try server-side Cloudflare Worker proxy first (uses securely injected Cloudflare secret)
+  // 1. Try local server-side Cloudflare Worker proxy first (same origin)
   try {
     const serverProxyRes = await fetch("/api/ai/chat", {
       method: "POST",
@@ -50,13 +50,44 @@ export async function callGroqChat({
           end_time: Date.now(),
           inputs: { model, messages, temperature, jsonMode },
           outputs: { content: proxyData.content, usage: proxyData.usage },
-          extra: { source: "cloudflare-worker-proxy", model },
+          extra: { source: "cloudflare-worker-local-proxy", model },
         });
         return proxyData.content;
       }
     }
   } catch (_proxyErr) {
-    // Continue to direct API call fallback if proxy is unreachable
+    // Continue to production worker proxy
+  }
+
+  // 1b. If running in Lovable preview container or localhost where /api/ai/chat is not mounted locally,
+  // route directly to the active Cloudflare Worker edge endpoint with encrypted secrets
+  try {
+    const cfProductionProxyRes = await fetch(
+      "https://signalstack-ai.aspect-ratio---video-resolution-calculator.workers.dev/api/ai/chat",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages, model, temperature, jsonMode }),
+      }
+    );
+
+    if (cfProductionProxyRes.ok) {
+      const proxyData = (await cfProductionProxyRes.json()) as any;
+      if (proxyData.content) {
+        void langsmith.traceRun({
+          name: traceName,
+          run_type: "llm",
+          start_time: startTime,
+          end_time: Date.now(),
+          inputs: { model, messages, temperature, jsonMode },
+          outputs: { content: proxyData.content, usage: proxyData.usage },
+          extra: { source: "cloudflare-production-edge-proxy", model },
+        });
+        return proxyData.content;
+      }
+    }
+  } catch (_cfErr) {
+    // Fall back to direct Groq API call if production worker is unreachable
   }
 
   // 2. Fallback: Direct Groq API call using client-side environment key
