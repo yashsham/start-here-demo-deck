@@ -21,10 +21,10 @@ aiRoutes.post("/chat", zValidator("json", chatSchema), async (c) => {
   const { messages, model, temperature, jsonMode } = c.req.valid("json");
   const apiKey =
     c.env?.GROQ_API_KEY ||
-    (c.env as any)?.VITE_GROQ_API_KEY ||
-    (globalThis as any)?.__env__?.GROQ_API_KEY ||
-    (globalThis as any)?.__env__?.VITE_GROQ_API_KEY ||
-    (typeof process !== "undefined" ? process.env?.GROQ_API_KEY : undefined);
+    (c.env as any)?.["VITE_GROQ_API_KEY"] ||
+    (globalThis as any)?.__env__?.["GROQ_API_KEY"] ||
+    (globalThis as any)?.__env__?.["VITE_GROQ_API_KEY"] ||
+    (typeof process !== "undefined" && process.env ? process.env["GROQ_API_KEY"] : undefined);
 
   if (!apiKey) {
     return c.json(
