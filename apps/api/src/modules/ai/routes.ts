@@ -230,3 +230,156 @@ Return ONLY a valid JSON object matching this schema:
   }
 });
 
+const researchSchema = z.object({
+  companyName: z.string().min(1),
+  domain: z.string().min(1),
+  industry: z.string().optional(),
+});
+
+aiRoutes.post("/research", zValidator("json", researchSchema), async (c) => {
+  const { companyName, domain, industry } = c.req.valid("json");
+  const rootDomain = domain.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+
+  const tavilyKey =
+    c.env?.TAVILY_API_KEY ||
+    (c.env as any)?.["VITE_TAVILY_API_KEY"] ||
+    (globalThis as any)?.__env__?.["TAVILY_API_KEY"] ||
+    (globalThis as any)?.__env__?.["VITE_TAVILY_API_KEY"] ||
+    (typeof process !== "undefined" && process.env ? process.env["TAVILY_API_KEY"] : undefined);
+
+  const groqKey =
+    c.env?.GROQ_API_KEY ||
+    (c.env as any)?.["VITE_GROQ_API_KEY"] ||
+    (globalThis as any)?.__env__?.["GROQ_API_KEY"] ||
+    (globalThis as any)?.__env__?.["VITE_GROQ_API_KEY"] ||
+    (typeof process !== "undefined" && process.env ? process.env["GROQ_API_KEY"] : undefined);
+
+  let searchContext = "";
+  const collectedSources: { title: string; url: string; snippet: string }[] = [];
+
+  if (tavilyKey) {
+    try {
+      const queries = [
+        `"${companyName}" ${rootDomain} company overview founders products`,
+        `"${companyName}" funding news traction crunchbase`,
+      ];
+
+      for (const query of queries) {
+        try {
+          const sRes = await fetch("https://api.tavily.com/search", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              api_key: tavilyKey,
+              query,
+              max_results: 3,
+            }),
+          });
+          if (sRes.ok) {
+            const sData = (await sRes.json()) as any;
+            if (Array.isArray(sData.results)) {
+              for (const r of sData.results) {
+                if (r.url && !collectedSources.some((s) => s.url === r.url)) {
+                  collectedSources.push({
+                    title: r.title || "Web Source",
+                    url: r.url,
+                    snippet: r.content || "",
+                  });
+                }
+              }
+            }
+          }
+        } catch {}
+      }
+
+      if (collectedSources.length > 0) {
+        searchContext = collectedSources
+          .map((s, i) => `[Source ${i + 1}] Title: ${s.title}\nURL: ${s.url}\nExcerpt: ${s.snippet}`)
+          .join("\n\n");
+      }
+    } catch (_tavErr) {
+      // Proceed with LLM knowledge
+    }
+  }
+
+  if (!groqKey) {
+    return c.json({ error: "GROQ_API_KEY is not configured on Cloudflare Worker." }, 500);
+  }
+
+  try {
+    const prompt = `You are a Principal Corporate Research Intelligence Analyst.
+Analyze the following verified live web research context for company "${companyName}" (${rootDomain}, operating in: "${industry || "Technology & Software"}"):
+
+${searchContext ? searchContext : `Target: ${companyName}, Domain: ${rootDomain}`}
+
+Generate a comprehensive, deeply grounded Research Dossier and Truth Architecture.
+For factsVsAssumptions:
+- Every statement must be factual, concrete, and non-generic (cite actual founding years, founders, products, funding, metrics, or operating models).
+- "sourceUrl" MUST use the EXACT real URL from the provided web search sources above when available, or an authoritative domain path (e.g. https://${rootDomain}/about). NEVER make up non-existent links.
+- "publisher" must name the real publication or authority (e.g. "YourStory Media", "Crunchbase", "Inc42", "The Economic Times", "MCA Corporate Registry", "Official Portal").
+- "category" must be one of: "Corporate & Founding", "Funding & Capitalization", "Product Capabilities", "User Traction & Scale", "Monetization & Pricing", "Partnerships & Alliances".
+- "evidenceSnippet" must be a direct verbatim excerpt or rigorous citation quote from the source proving the statement.
+
+Return ONLY a valid JSON object matching this schema:
+{
+  "company": "${companyName}",
+  "overview": "Rigorous 2-3 sentence corporate overview with exact market niche, founding background, and value proposition.",
+  "productsAndServices": [
+    { "title": "Product/Service Name", "description": "Crisp 1-2 sentence description", "maturity": "Live" | "Pilot" | "Planned" }
+  ],
+  "businessModel": [
+    { "stream": "Revenue Stream Name", "model": "Delivery and pricing model", "targetShare": "e.g. 50%" }
+  ],
+  "customerSegments": [
+    { "name": "Target Customer Segment", "profile": "Ideal customer profile", "painPoint": "Core friction point" }
+  ],
+  "positioning": [
+    { "pillar": "Differentiating Strategic Pillar", "differentiator": "Why customers pick this solution" }
+  ],
+  "factsVsAssumptions": [
+    {
+      "statement": "Concrete factual statement (e.g. 'Founded in 2018 by X and Y in Pune; raised $2M pre-Series A')",
+      "type": "Verified Fact" | "Operating Assumption" | "Public Stated Claim",
+      "category": "Corporate & Founding" | "Funding & Capitalization" | "Product Capabilities" | "User Traction & Scale" | "Monetization & Pricing" | "Partnerships & Alliances",
+      "publisher": "Authoritative publisher or registry name",
+      "evidenceSource": "Source description (e.g. 'YourStory Funding Report (Feb 2021)')",
+      "sourceUrl": "EXACT valid URL from search results or valid domain URL",
+      "evidenceSnippet": "Verbatim quote or direct citation proving the statement",
+      "confidence": number between 65 and 99,
+      "verifiedDate": "e.g. Nov 2024 or Live Scanned"
+    }
+  ]
+}
+Include exactly 3-4 products, 3 business model streams, 3 customer segments, 3 positioning pillars, and exactly 5-6 verified facts vs assumptions.`;
+
+    const gRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${groqKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "openai/gpt-oss-120b",
+        messages: [
+          { role: "system", content: "You are a senior equity intelligence engine. Output valid JSON only." },
+          { role: "user", content: prompt },
+        ],
+        temperature: 0.15,
+        response_format: { type: "json_object" },
+      }),
+    });
+
+    if (!gRes.ok) {
+      const errText = await gRes.text();
+      return c.json({ error: `Groq error: ${errText}` }, gRes.status as any);
+    }
+
+    const gData = (await gRes.json()) as any;
+    const content = gData.choices?.[0]?.message?.content ?? "";
+    const parsed = JSON.parse(content);
+    return c.json({ success: true, dossier: parsed });
+  } catch (err: any) {
+    return c.json({ error: err.message || "Failed to synthesize research dossier" }, 500);
+  }
+});
+

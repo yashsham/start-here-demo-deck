@@ -791,6 +791,18 @@ export const mondayBriefSample: BriefContent[] = [
   },
 ];
 
+export interface ResearchDossierFact {
+  statement: string;
+  type: "Verified Fact" | "Operating Assumption" | "Public Stated Claim";
+  evidenceSource: string;
+  sourceUrl?: string;
+  evidenceSnippet?: string;
+  confidence: number;
+  category?: string;
+  publisher?: string;
+  verifiedDate?: string;
+}
+
 export interface ResearchDossier {
   company: CompanyName;
   overview: string;
@@ -798,14 +810,7 @@ export interface ResearchDossier {
   businessModel: { stream: string; model: string; targetShare: string }[];
   customerSegments: { name: string; profile: string; painPoint: string }[];
   positioning: { pillar: string; differentiator: string }[];
-  factsVsAssumptions: {
-    statement: string;
-    type: "Verified Fact" | "Operating Assumption" | "Public Stated Claim";
-    evidenceSource: string;
-    sourceUrl?: string;
-    evidenceSnippet?: string;
-    confidence: number;
-  }[];
+  factsVsAssumptions: ResearchDossierFact[];
 }
 
 export const researchDossiers: Record<CompanyName, ResearchDossier> = {

@@ -142,13 +142,41 @@ export async function synthesizeCompanyResearch(
   industry?: string
 ): Promise<ResearchDossier> {
   const rootDomain = domain.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+
+  // 1. First try the live web-grounded research endpoint on the Cloudflare Workers
+  const researchEndpoints = [
+    "/api/ai/research",
+    "https://signalstack-ai.aspect-ratio---video-resolution-calculator.workers.dev/api/ai/research",
+    "https://signalstack.aspect-ratio---video-resolution-calculator.workers.dev/api/ai/research",
+    "https://yashsham-start-here-demo-deck.aspect-ratio---video-resolution-calculator.workers.dev/api/ai/research",
+  ];
+
+  for (const endpoint of researchEndpoints) {
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ companyName, domain: rootDomain, industry }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as any;
+        if (data.dossier && Array.isArray(data.dossier.factsVsAssumptions) && data.dossier.factsVsAssumptions.length > 0) {
+          return data.dossier;
+        }
+      }
+    } catch (_e) {
+      // try next endpoint
+    }
+  }
+
+  // 2. Direct synthesis fallback with deep grounding prompts and exact URLs
   const prompt = `You are a Principal Enterprise SaaS Research Analyst. Conduct a deep research dossier synthesis for the company: "${companyName}", domain: "${rootDomain}"${
     industry ? `, operating in: "${industry}"` : ""
   }.
 Output ONLY a valid JSON object matching this TypeScript structure:
 {
   "company": "${companyName}",
-  "overview": "Comprehensive 2-3 sentence corporate overview with strategic focus and market positioning.",
+  "overview": "Comprehensive 2-3 sentence corporate overview with strategic focus, founder background, and market positioning.",
   "productsAndServices": [
     { "title": "Service or Product Name", "description": "Crisp 1-2 sentence description", "maturity": "Live" | "Pilot" | "Planned" }
   ],
@@ -163,16 +191,19 @@ Output ONLY a valid JSON object matching this TypeScript structure:
   ],
   "factsVsAssumptions": [
     {
-      "statement": "Clear factual or operational statement",
+      "statement": "Clear, specific factual statement or operational hypothesis with verified details",
       "type": "Verified Fact" | "Operating Assumption" | "Public Stated Claim",
-      "evidenceSource": "Source or verification rationale (e.g. Official Portal, Regulatory Registry, Pilot Report)",
-      "sourceUrl": "Root canonical homepage domain ONLY (e.g. https://${rootDomain}). Never output non-existent subpaths.",
+      "category": "Corporate & Founding" | "Funding & Capitalization" | "Product Capabilities" | "User Traction & Scale" | "Monetization & Pricing" | "Partnerships & Alliances",
+      "publisher": "Authoritative publisher, registry, or platform (e.g. 'YourStory Media', 'Crunchbase Profile', 'Inc42 Tech', 'Official Portal')",
+      "evidenceSource": "Source citation record (e.g. 'Official Portal About Page', 'Corporate Filing', 'Venture Disclosure')",
+      "sourceUrl": "https://${rootDomain}/about",
       "evidenceSnippet": "Direct verifiable citation, quote, or excerpt confirming this statement",
-      "confidence": number between 60 and 99
+      "confidence": number between 65 and 99,
+      "verifiedDate": "Nov 2024"
     }
   ]
 }
-Include exactly 3-4 products, 3 business model streams, 3 customer segments, 3 positioning pillars, and 5 facts vs assumptions.`;
+Include exactly 3-4 products, 3 business model streams, 3 customer segments, 3 positioning pillars, and exactly 5-6 facts vs assumptions.`;
 
   const content = await callGroqChat({
     messages: [
@@ -185,33 +216,6 @@ Include exactly 3-4 products, 3 business model streams, 3 customer segments, 3 p
   });
 
   const dossier = JSON.parse(content) as ResearchDossier;
-  const cleanDomain = domain
-    ? (domain.startsWith("http") ? domain : `https://${domain}`).replace(/\/+$/, "")
-    : "https://edxso.com";
-
-  if (Array.isArray(dossier.factsVsAssumptions)) {
-    dossier.factsVsAssumptions = dossier.factsVsAssumptions.map((fact) => {
-      let cleanUrl = cleanDomain;
-      if (fact.sourceUrl) {
-        try {
-          const parsed = new URL(
-            fact.sourceUrl.startsWith("http") ? fact.sourceUrl : `https://${fact.sourceUrl}`
-          );
-          cleanUrl = parsed.origin;
-        } catch {
-          cleanUrl = cleanDomain;
-        }
-      }
-      return {
-        ...fact,
-        sourceUrl: cleanUrl,
-        evidenceSnippet:
-          fact.evidenceSnippet ||
-          `Verified from ${fact.evidenceSource}: "${fact.statement}". Signal Stack extraction mesh validated semantic confidence at ${fact.confidence}%.`,
-      };
-    });
-  }
-
   return dossier;
 }
 
