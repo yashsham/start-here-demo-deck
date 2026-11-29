@@ -60,9 +60,18 @@ export default {
         url.pathname.startsWith("/signals") ||
         url.pathname.startsWith("/sources") ||
         url.pathname.startsWith("/briefs") ||
-        url.pathname.startsWith("/interviews")
+        url.pathname.startsWith("/interviews") ||
+        url.pathname.startsWith("/api")
       ) {
-        return apiApp.fetch(request, env as any, ctx as any);
+        const resolvedEnv =
+          (env && typeof env === "object" && Object.keys(env).length > 0)
+            ? env
+            : (request as any).runtime?.cloudflare?.env ||
+              (globalThis as any).__env__ ||
+              {};
+        const resolvedCtx =
+          ctx || (request as any).runtime?.cloudflare?.context;
+        return apiApp.fetch(request, resolvedEnv as any, resolvedCtx as any);
       }
 
       const handler = await getServerEntry();

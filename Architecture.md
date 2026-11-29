@@ -98,18 +98,19 @@ CREATE POLICY tenant_isolation_policy ON signals
 
 Signals are prioritized through an explicit 6-factor scoring formula:
 
-$$	ext{Ranking Score} = w_r cdot S_r + w_e cdot E_s + w_s cdot R_s + w_b cdot B_i + w_u cdot U + w_n cdot N$$
+$$\text{Ranking Score} = w_r \cdot R_c + w_b \cdot B_i + w_u \cdot U + w_c \cdot C_s + w_{\text{rec}} \cdot R_{\text{rec}} + w_n \cdot N$$
 
 Where:
-- $S_r$: Source Reliability (0.0 to 1.0) — verified regulatory domain = 0.98, unverified forum = 0.50.
-- $E_s$: Evidence Strength (0.0 to 1.0) — statutory notification cite = 0.95, hearsay = 0.40.
-- $R_s$: Strategic Relevance (0.0 to 1.0) — cosine similarity between signal embedding and Company Profile.
-- $B_i$: Business Impact (0.0 to 1.0) — financial, legal, or operational magnitude.
-- $U$: Urgency (0.0 to 1.0) — immediacy of executive action window (< 7 days = 1.0, > 90 days = 0.3).
-- $N$: Novelty (0.0 to 1.0) — inverse semantic proximity to past 90 days of reported signals.
+- $R_c$: Company Relevance (0.0 to 1.0) — direct alignment with core ICP, positioning, and strategic priorities ($w_r = 0.25$).
+- $B_i$: Business Impact (0.0 to 1.0) — financial, contractual, regulatory, or operational magnitude ($w_b = 0.25$).
+- $U$: Urgency (0.0 to 1.0) — executive action window and threat immediacy ($w_u = 0.20$).
+- $C_s$: Source Credibility (0.0 to 1.0) — source verification tier, domain reliability, and provenance ($w_c = 0.15$).
+- $R_{\text{rec}}$: Recency (0.0 to 1.0) — time decay calculated via exponential decay $\exp(-\Delta t / 7\text{ days})$ ($w_{\text{rec}} = 0.10$).
+- $N$: Novelty (0.0 to 1.0) — uniqueness and divergence from past 90 days of reported signals ($w_n = 0.05$).
 
-Weights default to:
-$$w_r = 0.20, quad w_e = 0.20, quad w_s = 0.25, quad w_b = 0.15, quad w_u = 0.10, quad w_n = 0.10 quad left(sum w_i = 1.0ight)$$
+Weights default to (sum $\sum w_i = 1.00$):
+$$w_r = 0.25, \quad w_b = 0.25, \quad w_u = 0.20, \quad w_c = 0.15, \quad w_{\text{rec}} = 0.10, \quad w_n = 0.05$$
+*(Codified in `packages/ai/src/pipelines/signal-ranking.pipeline.ts` and user settings overrides).*
 
 ---
 

@@ -32,6 +32,34 @@ export async function callGroqChat({
 }: CallGroqOptions): Promise<string> {
   const startTime = Date.now();
 
+  // 1. Try server-side Cloudflare Worker proxy first (uses securely injected Cloudflare secret)
+  try {
+    const serverProxyRes = await fetch("/api/ai/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages, model, temperature, jsonMode }),
+    });
+
+    if (serverProxyRes.ok) {
+      const proxyData = (await serverProxyRes.json()) as any;
+      if (proxyData.content) {
+        void langsmith.traceRun({
+          name: traceName,
+          run_type: "llm",
+          start_time: startTime,
+          end_time: Date.now(),
+          inputs: { model, messages, temperature, jsonMode },
+          outputs: { content: proxyData.content, usage: proxyData.usage },
+          extra: { source: "cloudflare-worker-proxy", model },
+        });
+        return proxyData.content;
+      }
+    }
+  } catch (_proxyErr) {
+    // Continue to direct API call fallback if proxy is unreachable
+  }
+
+  // 2. Fallback: Direct Groq API call using client-side environment key
   try {
     const response = await fetch(GROQ_API_URL, {
       method: "POST",

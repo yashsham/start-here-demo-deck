@@ -19,6 +19,7 @@ import { briefRoutes } from "./modules/briefs/routes.js";
 import { internalRoutes } from "./modules/internal/routes.js";
 import { automationRoutes } from "./modules/automation/routes.js";
 import { operationsRoutes } from "./modules/operations/routes.js";
+import { aiRoutes } from "./modules/ai/routes.js";
 
 // Cloudflare handlers
 import { handleQueueMessage } from "./queue/consumer.js";
@@ -47,6 +48,7 @@ app.route("/", briefRoutes);
 app.route("/", internalRoutes);
 app.route("/", automationRoutes);
 app.route("/", operationsRoutes);
+app.route("/api/ai", aiRoutes);
 
 // Export worker handlers
 export default {
