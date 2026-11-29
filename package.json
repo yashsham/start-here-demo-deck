@@ -11,6 +11,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",
+    "test:all": "vitest run --include 'tests/**/*.{test,spec}.ts' --include 'src/**/*.{test,spec}.tsx'",
     "test:watch": "vitest",
     "deploy": "wrangler deploy --name signalstack"
   },
